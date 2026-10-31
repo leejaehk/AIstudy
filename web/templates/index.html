@@ -157,7 +157,35 @@
     <p class="auth-switch">계정이 없나요?
       <button type="button" data-go="signup">계정 만들기</button></p>
     <p class="auth-switch small">
+      <button type="button" data-go="find-id">아이디 찾기</button>
+      ·
       <button type="button" data-go="reset">비밀번호를 잊으셨나요?</button></p>
+  </section>
+
+  <!-- ── 아이디 찾기 ────────────────────────────────────── -->
+  <section id="find-id" class="screen auth">
+    <header class="auth-head">
+      <button type="button" class="back auth-back" data-go="login">‹&nbsp; 뒤로</button>
+      <h2>아이디 찾기</h2>
+      <p>가입할 때 적은 이름과 생년월일로 찾습니다.</p>
+    </header>
+
+    <form class="card auth-card" id="find-id-form">
+      <label class="field">
+        <span>이름</span>
+        <input id="fi-name" type="text" maxlength="20" required
+               autocomplete="name">
+      </label>
+      <label class="field">
+        <span>생년월일</span>
+        <input id="fi-birth" type="date" required>
+      </label>
+
+      <button class="btn-auth" type="submit">아이디 찾기</button>
+      <p class="auth-msg" id="fi-msg" hidden></p>
+      <p class="auth-found" id="fi-found" hidden></p>
+      <p class="auth-hint">안전을 위해 아이디의 일부는 가려서 보여 드립니다.</p>
+    </form>
   </section>
 
   <!-- ── 비밀번호 재설정 ────────────────────────────────── -->
@@ -272,17 +300,18 @@
       <span class="dot">·</span>
       <button type="button" class="link-btn" id="logout">로그아웃</button>
       <span class="dot">·</span>
-      <button type="button" class="link-btn danger" id="quit">앱 종료</button>
+      <button type="button" class="link-btn" id="quit">앱 닫기</button>
+      <span class="dot" id="shutdown-dot" hidden>·</span>
+      <button type="button" class="link-btn danger" id="shutdown" hidden>서버 끄기</button>
     </div>
   </section>
 
-  <!-- ── 종료됨 ─────────────────────────────────────────── -->
+  <!-- ── 닫힘 ───────────────────────────────────────────── -->
   <section id="bye" class="screen bye">
     <div class="bye-box">
       <p class="bye-mark">✓</p>
-      <h2>앱을 종료했습니다</h2>
-      <p>이 창은 닫으셔도 됩니다.<br>
-        다시 쓰려면 <b>웹앱 실행.bat</b> 을 실행하세요.</p>
+      <h2 id="bye-title">앱을 닫았습니다</h2>
+      <p id="bye-text">이 창은 닫으셔도 됩니다.</p>
     </div>
   </section>
 

@@ -20,7 +20,7 @@ if errorlevel 1 (
 )
 
 rem The browser is opened by app.py once the server is actually up.
-rem The server exits by itself when every browser window is closed,
-rem so this window closes with it. Pause only when something went wrong.
+rem The server keeps running until the admin presses the stop button,
+rem so this window stays open. Pause only when something went wrong.
 python "web\app.py"
 if errorlevel 1 pause
