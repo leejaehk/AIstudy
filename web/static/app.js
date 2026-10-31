@@ -431,6 +431,19 @@ function renderAsks(items) {
   $('#ask-empty').hidden = items.length > 0;
 }
 
+/* 하루 횟수가 언제 새로 시작되는지. 서버 시계로 정하고, 보여 주는 시각만
+   보는 사람의 시간대로 바꾼다. */
+function resetNote() {
+  const left = usage.reset_at * 1000 - Date.now();
+  if (!(left > 0)) return '곧 초기화';
+  const clock = new Date(usage.reset_at * 1000).toLocaleTimeString('ko-KR',
+    { hour: 'numeric', minute: '2-digit' });
+  const minutes = Math.ceil(left / 60000);
+  const hours = Math.floor(minutes / 60);
+  const rest = hours ? `${hours}시간 ${minutes % 60}분` : `${minutes}분`;
+  return `${clock} 초기화 (${rest} 남음)`;
+}
+
 function renderAskCount() {
   const used = usage.ask_used || 0;
   const limit = usage.ask_limit;      // 회원·관리자는 null (무제한)
@@ -438,7 +451,8 @@ function renderAskCount() {
 
   el.textContent = usage.unlimited
     ? `오늘 질문 ${used}번 · 무제한`
-    : (limit ? `오늘 질문 ${used} / ${limit}번` : `오늘 질문 ${used}번`);
+    : (limit ? `오늘 질문 ${used} / ${limit}번 · ${resetNote()}`
+      : `오늘 질문 ${used}번`);
   el.hidden = false;
 
   const full = limit != null && used >= limit;
@@ -446,6 +460,19 @@ function renderAskCount() {
   btn.disabled = full;
   btn.textContent = full ? '오늘 질문을 다 썼어요' : '질문하기';
 }
+
+/* AI 질문 화면을 켜 둔 동안 남은 시간을 고치고, 시간이 되면 횟수를 새로 받는다 */
+setInterval(async () => {
+  if ($('#ask-count').hidden || !usage.ask_limit) return;
+  if (usage.reset_at * 1000 <= Date.now()) {
+    try {
+      usage = await api('/api/usage');
+    } catch (err) {
+      return;   // 다음 차례에 다시 받는다
+    }
+  }
+  renderAskCount();
+}, 30000);
 
 async function removeAsk(item) {
   try {

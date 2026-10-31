@@ -2155,8 +2155,11 @@ def usage_payload(user):
                 "left": None if endless else max(0, limit - used)}
 
     state = users.member_state(users.get(user))
+    tomorrow = datetime.date.today() + datetime.timedelta(days=1)
     return {
         "date": today_str(),
+        "reset_at": datetime.datetime.combine(
+            tomorrow, datetime.time.min).timestamp(),   # 횟수가 새로 시작되는 때
         "counts": counts,
         "unlimited": free,
         "member": free,
