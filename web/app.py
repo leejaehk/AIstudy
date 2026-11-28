@@ -11,6 +11,7 @@ import json
 import os
 import re
 import secrets
+import sys
 import threading
 import time
 import uuid
@@ -202,12 +203,20 @@ def load_json(path, default):
     return data if isinstance(data, type(default)) else default
 
 
+class SaveError(Exception):
+    """기록을 파일에 쓰지 못했다. 화면에 알려서 사용자가 알 수 있게 한다."""
+
+
 def save_json(path, data):
     """먼저 임시 파일에 쓰고 나서 바꿔 끼운다.
 
     바로 덮어쓰면 쓰는 도중에 전기가 나가거나 앱이 꺼졌을 때 파일이 반쯤
     쓰인 채로 남아 그동안의 기록이 통째로 날아간다. 임시 파일에 다 쓴 뒤
     이름만 바꾸면, 어느 쪽이든 온전한 파일이 남는다.
+
+    쓰지 못하면(디스크가 꽉 참, 권한 없음, 다른 프로그램이 잡고 있음 등)
+    검은 창에 이유를 남기고 SaveError 를 낸다. 예전처럼 조용히 넘어가면
+    화면에는 저장된 것처럼 보이는데 실제로는 기록이 사라진다.
     """
     spare = path + ".tmp"
     try:
@@ -216,8 +225,14 @@ def save_json(path, data):
             f.flush()
             os.fsync(f.fileno())
         os.replace(spare, path)
-    except OSError:
-        pass  # 저장 실패해도 화면 사용에는 지장 없음
+    except OSError as err:
+        try:
+            os.remove(spare)   # 반쯤 쓴 임시 파일은 치운다
+        except OSError:
+            pass
+        print(f"  [!] 저장 실패: {os.path.basename(path)}: {err}",
+              file=sys.stderr, flush=True)
+        raise SaveError(os.path.basename(path)) from err
 
 
 def today_str():
@@ -1354,12 +1369,20 @@ def load_secret():
     key = load_json(SECRET_PATH, {}).get("key")
     if not key:
         key = secrets.token_hex(32)
-        save_json(SECRET_PATH, {"key": key})
+        try:
+            save_json(SECRET_PATH, {"key": key})
+        except SaveError:
+            # 서버는 켜지지만, 다시 켜면 로그인이 풀린다.
+            print("  [!] 로그인 열쇠를 저장하지 못해 서버를 다시 켜면 "
+                  "로그인이 풀립니다.", file=sys.stderr, flush=True)
     return key
 
 
 users = Users()
-users.sort_out()   # ADMIN_USERS 가 바뀌었으면 계정 파일을 정리한다
+try:
+    users.sort_out()   # ADMIN_USERS 가 바뀌었으면 계정 파일을 정리한다
+except SaveError:
+    pass               # 이유는 이미 검은 창에 남겼다. 다음에 켤 때 다시 한다
 usage = Usage()
 plans = Plans()
 quiz = Quiz()
@@ -1372,6 +1395,27 @@ app = Flask(__name__)
 app.secret_key = load_secret()
 app.permanent_session_lifetime = datetime.timedelta(days=REMEMBER_DAYS)
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
+
+
+# 관리자 아이디는 이름만 보고 정해지므로, 같은 와이파이의 다른 사람이 먼저
+# 그 아이디로 가입하거나 생년월일로 비밀번호를 바꾸면 관리자를 빼앗긴다.
+# 그래서 관리자 가입과 비밀번호 재설정은 서버를 켠 PC에서만 받는다.
+# (로그인은 폰에서도 된다. 비밀번호를 알아야 하니까.)
+ADMIN_ONLY_HERE = ("관리자 계정은 서버를 켠 PC에서만 만들거나 비밀번호를 "
+                   "다시 정할 수 있어요")
+
+
+def from_this_pc():
+    """요청이 서버를 켠 PC 자신에게서 왔는지 (127.0.0.1 / ::1)."""
+    return request.remote_addr in ("127.0.0.1", "::1")
+
+
+@app.errorhandler(SaveError)
+def on_save_error(err):
+    """저장에 실패하면 화면에 알린다 (app.js 의 api() 가 error 를 띄운다)."""
+    return jsonify({"error": "저장하지 못했어요. 방금 한 것이 기록되지 않았을 수 "
+                             "있으니 잠시 뒤 다시 해 주세요. (PC 저장 공간이나 "
+                             "폴더 권한을 확인해 주세요)"}), 500
 
 CARD_KEYS = {c["key"] for c in MENU_CARDS}
 
@@ -1614,6 +1658,8 @@ def post_signup():
     password = body.get("password") or ""
     if password != (body.get("password2") or password):
         return jsonify({"error": "비밀번호가 서로 다릅니다"}), 400
+    if users.is_admin(username) and not from_this_pc():
+        return jsonify({"error": ADMIN_ONLY_HERE}), 403
     first = users.count() == 0
     try:
         users.add(username, password, body.get("name"), body.get("birth"),
@@ -1681,10 +1727,14 @@ def post_reset_password():
     """비밀번호를 잊었을 때: 아이디 + 생년월일이 맞으면 새로 정한다.
 
     저장된 비밀번호는 되돌릴 수 없게 암호화돼 있어 알려줄 수 없습니다.
+    관리자는 생년월일만으로는 부족해서, 서버를 켠 PC에서만 다시 정할 수 있다.
     """
     body = request.get_json(silent=True) or {}
     username = (body.get("username") or "").strip()
     password = body.get("password") or ""
+
+    if users.is_admin(username) and not from_this_pc():
+        return jsonify({"error": ADMIN_ONLY_HERE}), 403
 
     left = reset_locked_for(username)
     if left:
