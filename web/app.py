@@ -179,6 +179,13 @@ SECRET_PATH = os.path.join(DATA_DIR, "secret.key")
 PAYMENTS_PATH = os.path.join(DATA_DIR, "payments.json")   # 결제 기록
 STATS_PATH = os.path.join(DATA_DIR, "stats.json")         # 날짜별 공부 기록
 
+# 자동 백업: 하루에 한 번, backup/2026-11-28/ 처럼 날짜별 폴더에 복사해 둔다.
+BACKUP_DIR = os.path.join(DATA_DIR, "backup")
+BACKUP_KEEP_DAYS = 30      # 이보다 오래된 날짜 폴더는 지운다
+BACKUP_FILES = [ACCOUNTS_PATH, QUIZ_PATH, PLANS_PATH, SUBJECTS_PATH, STATS_PATH,
+                PAYMENTS_PATH, ASKS_PATH, USAGE_PATH, SECRET_PATH,
+                LEGACY_USERS_PATH, LEGACY_ADMINS_PATH]   # 없는 파일은 건너뛴다
+
 # 홈 화면 카드
 MENU_CARDS = [
     {"key": "quiz", "title": "문제 풀기",
@@ -3234,6 +3241,70 @@ def put_exam(user):
     return jsonify(data)
 
 
+# --- 자동 백업 --------------------------------------------------------------
+#
+# 서버를 켤 때, 그리고 켜 둔 채로 날짜가 바뀌면 그날 처음 한 번 기록 파일을
+# backup/<날짜>/ 에 복사합니다. 같은 날 다시 켜도 덮어쓰지 않습니다 — 그날
+# 무언가 잘못돼 다시 켰을 때, 멀쩡하던 아침 백업이 남아 있어야 하니까요.
+# BACKUP_KEEP_DAYS 보다 오래된 날짜 폴더는 지웁니다. 개인정보라 GitHub에는
+# 올리지 않습니다(.gitignore).
+
+BACKUP_NAME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def backup_today():
+    """오늘 백업이 없으면 만든다. 만든 폴더 경로, 이미 있었으면 None."""
+    import shutil
+    day = datetime.date.today().isoformat()
+    final = os.path.join(BACKUP_DIR, day)
+    if os.path.isdir(final):
+        return None
+    # 가입한 계정이 하나도 없으면 아직 만들지 않는다. 만들어 버리면 그날
+    # 나중에 생긴 기록이 다음 날까지 백업되지 않는다.
+    if users.count() == 0:
+        return None
+    spare = final + ".tmp"            # 다 복사한 뒤에 이름을 바꾼다
+    try:
+        shutil.rmtree(spare, ignore_errors=True)
+        os.makedirs(spare)
+        with _one_at_a_time:          # 복사하는 동안 저장이 끼어들지 않게
+            for path in BACKUP_FILES:
+                if os.path.isfile(path):
+                    shutil.copy2(path, os.path.join(spare,
+                                                    os.path.basename(path)))
+        os.replace(spare, final)
+    except OSError as err:
+        shutil.rmtree(spare, ignore_errors=True)
+        print(f"  [!] Backup failed: {err}", file=sys.stderr, flush=True)
+        return None
+    prune_backups()
+    return final
+
+
+def prune_backups(today=None):
+    """BACKUP_KEEP_DAYS 보다 오래된 날짜 폴더를 지운다. 지운 이름들을 돌려준다."""
+    import shutil
+    today = today or datetime.date.today()
+    oldest = (today - datetime.timedelta(days=BACKUP_KEEP_DAYS - 1)).isoformat()
+    removed = []
+    try:
+        names = os.listdir(BACKUP_DIR)
+    except OSError:
+        return removed
+    for name in names:
+        if BACKUP_NAME_RE.match(name) and name < oldest:
+            shutil.rmtree(os.path.join(BACKUP_DIR, name), ignore_errors=True)
+            removed.append(name)
+    return sorted(removed)
+
+
+def backup_daily():
+    """켜 둔 채로 날짜가 바뀌어도 그날 백업을 만든다 (한 시간마다 확인)."""
+    while True:
+        time.sleep(3600)
+        backup_today()
+
+
 # --- 아무도 안 보고 있으면 서버를 끈다 ---------------------------------------
 #
 # 브라우저가 열려 있는 동안 5초마다 /api/ping 을 보냅니다. 창을 닫으면 ping 이
@@ -3298,7 +3369,11 @@ if __name__ == "__main__":
         print(f"  Note  : closes by itself ~{AUTO_STOP_SECONDS}s "
               f"after the last browser is closed")
     print("  Stop  : Ctrl+C in this window")
+    made = backup_today()
+    if made:
+        print(f"  Backup: {made}")
     print()
+    threading.Thread(target=backup_daily, daemon=True).start()
 
     # 서버가 뜬 뒤에 브라우저를 연다 (먼저 열면 오류 페이지가 뜬다).
     # AISTUDY_NO_BROWSER=1 이면 열지 않습니다.

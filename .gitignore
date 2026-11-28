@@ -11,6 +11,9 @@ web/users.json
 web/admins.json
 web/*.old
 web/*.tmp
+
+# 자동 백업 — 계정과 기록이 통째로 들어 있음
+web/backup/
 web/asks.json
 web/payments.json
 web/stats.json
