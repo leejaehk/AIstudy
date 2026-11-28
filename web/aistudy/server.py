@@ -1,0 +1,169 @@
+# -*- coding: utf-8 -*-
+"""Flask 앱, 로그인 확인, 한 번에 하나씩 처리, 첫 화면"""
+
+import datetime
+import functools
+import os
+import secrets
+import sys
+import threading
+
+from flask import (
+    Flask,
+    g,
+    jsonify,
+    make_response,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+
+from aistudy.config import (
+    ADMIN_USERS,
+    APP_NAME,
+    BASE_DIR,
+    LEVELS,
+    MENU_CARDS,
+    REMEMBER_DAYS,
+    SECRET_PATH,
+    TAGLINE,
+    VERSION,
+)
+from aistudy.storage import SaveError, load_json, save_json
+from aistudy.stores import users
+
+
+# --- 앱 ---------------------------------------------------------------------
+
+def load_secret():
+    """쿠키 서명용 열쇠. 서버를 껐다 켜도 로그인이 풀리지 않도록 파일에 둡니다."""
+    key = load_json(SECRET_PATH, {}).get("key")
+    if not key:
+        key = secrets.token_hex(32)
+        try:
+            save_json(SECRET_PATH, {"key": key})
+        except SaveError:
+            # 서버는 켜지지만, 다시 켜면 로그인이 풀린다.
+            print("  [!] 로그인 열쇠를 저장하지 못해 서버를 다시 켜면 "
+                  "로그인이 풀립니다.", file=sys.stderr, flush=True)
+    return key
+
+# 화면(templates)과 static 은 web/ 바로 아래에 있다
+app = Flask(__name__, root_path=BASE_DIR)
+app.secret_key = load_secret()
+app.permanent_session_lifetime = datetime.timedelta(days=REMEMBER_DAYS)
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
+
+
+# 관리자 아이디는 이름만 보고 정해지므로, 같은 와이파이의 다른 사람이 먼저
+# 그 아이디로 가입하거나 생년월일로 비밀번호를 바꾸면 관리자를 빼앗긴다.
+# 그래서 관리자 가입과 비밀번호 재설정은 서버를 켠 PC에서만 받는다.
+# (로그인은 폰에서도 된다. 비밀번호를 알아야 하니까.)
+ADMIN_ONLY_HERE = ("관리자 계정은 서버를 켠 PC에서만 만들거나 비밀번호를 "
+                   "다시 정할 수 있어요")
+
+
+def from_this_pc():
+    """요청이 서버를 켠 PC 자신에게서 왔는지 (127.0.0.1 / ::1)."""
+    return request.remote_addr in ("127.0.0.1", "::1")
+
+
+@app.errorhandler(SaveError)
+def on_save_error(err):
+    """저장에 실패하면 화면에 알린다 (app.js 의 api() 가 error 를 띄운다)."""
+    return jsonify({"error": "저장하지 못했어요. 방금 한 것이 기록되지 않았을 수 "
+                             "있으니 잠시 뒤 다시 해 주세요. (PC 저장 공간이나 "
+                             "폴더 권한을 확인해 주세요)"}), 500
+
+CARD_KEYS = {c["key"] for c in MENU_CARDS}
+
+
+def login_required(view):
+    """로그인한 사람만 쓸 수 있는 API. 아이디를 첫 인자로 넘겨준다."""
+    @functools.wraps(view)
+    def wrapped(*args, **kwargs):
+        user = session.get("user")
+        if not user or not users.exists(user):
+            session.clear()
+            return jsonify({"error": "로그인이 필요합니다"}), 401
+        answer = view(user, *args, **kwargs)
+        users.touch(user)
+        return answer
+    return wrapped
+
+
+def admin_required(view):
+    """관리자만 쓸 수 있는 API. ADMIN_USERS 에 적힌 아이디만 통과합니다."""
+    @functools.wraps(view)
+    def wrapped(*args, **kwargs):
+        user = session.get("user")
+        if not user or not users.exists(user):
+            session.clear()
+            return jsonify({"error": "로그인이 필요합니다"}), 401
+        if user not in ADMIN_USERS:
+            return jsonify({"error": "관리자만 볼 수 있습니다"}), 403
+        return view(user, *args, **kwargs)
+    return wrapped
+
+
+# --- 한 번에 하나씩만 -------------------------------------------------------
+#
+# 기록을 JSON 파일에 담다 보니, 두 요청이 같은 파일을 동시에 고치면 한쪽이
+# 통째로 사라진다 (둘 다 옛 내용을 읽어서 각자 고친 뒤 덮어쓰기 때문).
+# PC와 폰에서 같이 쓰면 실제로 일어날 수 있는 일이라, 요청을 한 번에 하나씩
+# 처리하게 한다. 한 요청이 아주 짧아서 기다림은 느껴지지 않는다.
+
+_one_at_a_time = threading.Lock()
+
+
+@app.before_request
+def hold_lock():
+    _one_at_a_time.acquire()
+    g.holding_lock = True
+
+
+@app.teardown_request
+def free_lock(err=None):
+    if getattr(g, "holding_lock", False):
+        g.holding_lock = False
+        _one_at_a_time.release()
+
+
+# --- 화면 -------------------------------------------------------------------
+
+@app.context_processor
+def asset_helper():
+    """style.css?v=... 처럼 파일이 바뀌면 주소도 바뀌게 한다.
+
+    이게 없으면 브라우저가 예전에 받아둔 css/js 를 계속 써서, 코드를 고쳐도
+    화면이 안 바뀌거나 버튼이 동작하지 않는 일이 생긴다.
+    """
+    def asset(filename):
+        try:
+            stamp = int(os.path.getmtime(
+                os.path.join(app.static_folder, filename)))
+        except OSError:
+            stamp = 0
+        return url_for("static", filename=filename, v=stamp)
+    return {"asset": asset}
+
+
+@app.get("/")
+def index():
+    """화면(HTML)은 받아 두지 않게 한다.
+
+    style.css / app.js 는 파일이 바뀌면 주소도 바뀌지만(asset), 이 HTML 은
+    주소가 늘 같아서 브라우저가 예전 것을 계속 쓸 수 있다. 그러면 새 코드가
+    화면에 없는 자리를 찾다가 멈춰 버린다.
+    """
+    page = make_response(render_template(
+        "index.html",
+        app_name=APP_NAME,
+        tagline=TAGLINE,
+        version=VERSION,
+        cards=MENU_CARDS,
+        levels=LEVELS,
+    ))
+    page.headers["Cache-Control"] = "no-store, must-revalidate"
+    return page

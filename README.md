@@ -88,7 +88,7 @@ python web/app.py
 
 ### 결제사를 붙일 때
 
-`web/app.py` 의 **`verify_payment()` 한 곳만** 채우고 `PAYMENT_PROVIDER` 를 바꾸면
+`web/aistudy/api/billing.py` 의 **`verify_payment()` 한 곳만** 채우고 `PAYMENT_PROVIDER` 를 바꾸면
 회원 전환·기간 연장·자동 갱신이 모두 저절로 됩니다. 이 함수는 결제사에
 "이 주문 돈이 들어왔나요?" 하고 물어서 `True`(결제됨) / `False`(취소) /
 `None`(아직 모름) 을 돌려주면 됩니다.
@@ -256,7 +256,7 @@ python web/app.py
 목록에는 문제마다 `내일 복습 · 복습 1 / 4` 처럼 다음에 볼 날이 붙습니다.
 오늘 볼 것이 맨 위로 오고, 자주 틀린 것이 그다음입니다.
 
-네 번을 이어서 맞히면 오답 노트에서 **졸업**합니다. 간격은 `web/app.py` 의
+네 번을 이어서 맞히면 오답 노트에서 **졸업**합니다. 간격은 `web/aistudy/config.py` 의
 `REVIEW_STEPS` 에서 바꿉니다.
 
 ### 횟수를 어느 과목에서 뺄지
@@ -295,11 +295,29 @@ web/backup/
 ## 구조
 
 ```
-웹앱 실행.bat          실행용
-web/app.py             Flask 서버 + API
-web/templates/         화면(HTML)
-web/static/            스타일, 스크립트, 아이콘
+웹앱 실행.bat              실행용
+web/app.py                 서버 켜기 (나뉜 파일을 모두 불러옴)
+web/aistudy/
+  config.py                설정값 — 한도·가격·관리자 명단·파일 위치
+  storage.py               파일 읽고 쓰기, 저장 실패 알림
+  stores.py                저장소를 하나씩 만들어 두는 곳
+  server.py                Flask 앱, 로그인 확인, 한 번에 하나씩 처리
+  limits.py                하루 한도 규칙
+  backup.py                자동 백업
+  data/                    기록 저장
+    accounts.py            계정 (관리자·회원·비회원 칸)
+    quiz.py  plans.py  subjects.py  stats.py  usage.py  asks.py  payments.py
+  api/                     화면 요청 받기
+    account.py             가입·로그인·아이디 찾기·비밀번호
+    quiz.py                문제 풀기·채점·찾기·여러 개 넣기
+    planner.py             시험까지 계획 짜기·시간 재기
+    billing.py  admin.py  plans.py  subjects.py  stats.py  usage.py  asks.py  system.py
+web/templates/             화면(HTML)
+web/static/                스타일, 스크립트, 아이콘
 ```
+
+고칠 곳 찾기: 결제는 `api/billing.py`, 복습 간격은 `config.py`, 계정 저장은
+`data/accounts.py` 처럼 주제 이름으로 찾아가면 됩니다.
 
 기록은 서버에 저장되어 PC와 폰이 같은 내용을 봅니다. 개인 자료(`accounts.json`, `quiz.json`, `plans.json`, `subjects.json`, `usage.json`,
 `asks.json`, `payments.json`, `stats.json`, `secret.key`)는 저장소에 올리지
@@ -307,7 +325,7 @@ web/static/            스타일, 스크립트, 아이콘
 
 ## 설정
 
-`web/app.py` 위쪽 상수로 조절합니다.
+`web/aistudy/config.py` 의 상수로 조절합니다.
 
 | 상수 | 뜻 |
 |---|---|
@@ -325,7 +343,7 @@ web/static/            스타일, 스크립트, 아이콘
 | `ADMIN_USERS` | 관리자 아이디 — 모든 한도를 무시하고 `accounts.json`의 `관리자` 칸에 저장 |
 | `BACKUP_KEEP_DAYS` | 자동 백업을 며칠치까지 남길지 |
 | `AUTO_STOP_SECONDS` | 창을 모두 닫고 몇 초 뒤에 서버를 끌지 (`0`이면 안 끔) |
-| `SUBJECT_HINTS` | 과목을 짐작할 때 쓰는 낱말들 |
+| `SUBJECT_HINTS` | 과목을 짐작할 때 쓰는 낱말들 (`data/quiz.py`) |
 
 환경 변수 `AISTUDY_PORT`로 포트를, `AISTUDY_NO_BROWSER=1`로 자동 브라우저 열기를,
 `AISTUDY_DATA_DIR`로 자료 저장 폴더를 바꿀 수 있습니다.
