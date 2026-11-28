@@ -239,6 +239,17 @@ def save_json(path, data):
         raise SaveError(os.path.basename(path)) from err
 
 
+def find_by_id(items, item_id):
+    """목록에서 id 가 같은 것을 찾는다. 없으면 None.
+
+    문제·과목·질문·결제·계획이 모두 이렇게 찾는다.
+    """
+    for item in items:
+        if item.get("id") == item_id:
+            return item
+    return None
+
+
 def today_str():
     return datetime.date.today().isoformat()
 
@@ -293,6 +304,13 @@ class Users:
         for username, row in flat.items():
             grouped[self.tier_of(username, row)][username] = row
         save_json(self.path, grouped)
+
+    def _load_for(self, username):
+        """계정 전체를 읽되, 이 아이디가 없으면 ValueError."""
+        data = self._load()
+        if username not in data:
+            raise ValueError("없는 아이디입니다")
+        return data
 
     def all(self):
         return self._load()
@@ -370,9 +388,7 @@ class Users:
     def set_school(self, username, level, grade):
         """학년이 올라갔을 때 바꾼다."""
         level, grade = valid_school(level, grade)
-        data = self._load()
-        if username not in data:
-            raise ValueError("없는 아이디입니다")
+        data = self._load_for(username)
         data[username]["level"] = level
         data[username]["grade"] = grade
         self._save(data)
@@ -407,9 +423,7 @@ class Users:
         회원으로 바꾸면 오늘부터 days 일 동안입니다. 아직 기간이 남아 있으면
         남은 기간 뒤로 이어 붙입니다 (연장).
         """
-        data = self._load()
-        if username not in data:
-            raise ValueError("없는 아이디입니다")
+        data = self._load_for(username)
         row = data[username]
         member = bool(member)
 
@@ -459,9 +473,7 @@ class Users:
 
     def remove(self, username):
         """계정을 지운다. 그 사람의 자료는 purge_user 가 함께 치웁니다."""
-        data = self._load()
-        if username not in data:
-            raise ValueError("없는 아이디입니다")
+        data = self._load_for(username)
         data.pop(username)
         self._save(data)
         return username
@@ -469,9 +481,7 @@ class Users:
     def set_theme(self, username, color):
         """앱 색을 바꾼다. 계정에 저장해서 PC와 폰이 같은 색을 본다."""
         color = valid_theme(color)
-        data = self._load()
-        if username not in data:
-            raise ValueError("없는 아이디입니다")
+        data = self._load_for(username)
         data[username]["theme"] = color
         self._save(data)
         return color
@@ -480,9 +490,7 @@ class Users:
         """밝게 / 어둡게 / 기기 설정 따르기."""
         if mode not in DARK_KEYS:
             raise ValueError("밝게·어둡게 중에서 골라 주세요")
-        data = self._load()
-        if username not in data:
-            raise ValueError("없는 아이디입니다")
+        data = self._load_for(username)
         data[username]["dark"] = mode
         self._save(data)
         return mode
@@ -497,9 +505,7 @@ class Users:
 
     def set_renew(self, username, on=None, plan=None):
         """기간이 끝나면 자동으로 다시 결제할지, 무엇으로 할지."""
-        data = self._load()
-        if username not in data:
-            raise ValueError("없는 아이디입니다")
+        data = self._load_for(username)
         if on is not None:
             data[username]["auto_renew"] = bool(on)
         if plan is not None:
@@ -528,9 +534,7 @@ class Users:
     def set_password(self, username, password):
         if len(password or "") < PASSWORD_MIN:
             raise ValueError(f"비밀번호는 {PASSWORD_MIN}자 이상으로 지어 주세요")
-        data = self._load()
-        if username not in data:
-            raise ValueError("없는 아이디입니다")
+        data = self._load_for(username)
         data[username]["password"] = generate_password_hash(password)
         data[username]["password_changed_at"] = \
             datetime.datetime.now().isoformat(timespec="seconds")
@@ -573,9 +577,40 @@ def valid_birth(value):
     return value
 
 
+# --- 계정마다 칸을 나눠 담는 파일 (공통) --------------------------------------
+
+class UserFile:
+    """{아이디: {...}} 꼴로 계정마다 칸을 나눠 담는 파일의 공통 읽고 쓰기.
+
+    사용횟수·공부 기록·과목·질문·문제·계획이 모두 이 꼴이라, 예전에는 같은
+    읽고 쓰는 코드가 클래스마다 따로 적혀 있었다.
+    """
+
+    PATH = None   # 클래스마다 자기 파일을 적는다
+
+    def __init__(self, path=None):
+        self.path = path or self.PATH
+
+    def _row(self, user):
+        """이 사람 칸. 없거나 망가졌으면 None."""
+        row = load_json(self.path, {}).get(user)
+        return row if isinstance(row, dict) else None
+
+    def _put(self, user, row):
+        """이 사람 칸만 바꿔 저장한다."""
+        data = load_json(self.path, {})
+        data[user] = row
+        save_json(self.path, data)
+
+    def _items(self, user):
+        """이 사람 칸의 items 목록. 없으면 None."""
+        items = (self._row(user) or {}).get("items")
+        return items if isinstance(items, list) else None
+
+
 # --- 오늘 사용횟수 (계정별) ---------------------------------------------------
 
-class Usage:
+class Usage(UserFile):
     """카드별로 오늘 몇 번 썼는지를 계정마다 따로 저장.
 
     홈 화면의 '오늘 사용횟수' 카드는 HOME_COUNT_KEY(문제 풀기)만 셉니다.
@@ -583,13 +618,11 @@ class Usage:
     """
 
     MAX_COUNT = 9999
-
-    def __init__(self, path=USAGE_PATH):
-        self.path = path
+    PATH = USAGE_PATH
 
     def read(self, user):
-        row = load_json(self.path, {}).get(user)
-        if not isinstance(row, dict) or row.get("date") != today_str():
+        row = self._row(user)
+        if not row or row.get("date") != today_str():
             return {}
         counts = row.get("counts")
         if not isinstance(counts, dict):
@@ -598,9 +631,7 @@ class Usage:
                 if isinstance(v, int) and v >= 0}
 
     def write(self, user, counts):
-        data = load_json(self.path, {})
-        data[user] = {"date": today_str(), "counts": counts}
-        save_json(self.path, data)
+        self._put(user, {"date": today_str(), "counts": counts})
 
     def count(self, user, key):
         return self.read(user).get(key, 0)
@@ -618,7 +649,7 @@ class Usage:
 
 # --- 공부 기록 (계정별) ------------------------------------------------------
 
-class Stats:
+class Stats(UserFile):
     """날짜별로 공부한 것을 남긴다. 하루치는 이런 꼴입니다.
 
         "2026-09-05": {"solved": 12, "correct": 9, "reviewed": 4,
@@ -630,13 +661,10 @@ class Stats:
     """
 
     KEEP_DAYS = 400        # 한 해 남짓만 남긴다
-
-    def __init__(self, path=STATS_PATH):
-        self.path = path
+    PATH = STATS_PATH
 
     def all(self, user):
-        row = load_json(self.path, {}).get(user)
-        days = row.get("days") if isinstance(row, dict) else None
+        days = (self._row(user) or {}).get("days")
         return days if isinstance(days, dict) else {}
 
     def _save(self, user, days):
@@ -644,9 +672,7 @@ class Stats:
         if len(days) > self.KEEP_DAYS:
             for day in sorted(days)[:len(days) - self.KEEP_DAYS]:
                 days.pop(day, None)
-        data = load_json(self.path, {})
-        data[user] = {"days": days}
-        save_json(self.path, data)
+        self._put(user, {"days": days})
 
     def add(self, user, subject=None, **counts):
         """오늘 기록에 더한다. add(user, solved=1, correct=1) 처럼 부릅니다."""
@@ -682,7 +708,7 @@ class Stats:
 
 # --- 과목 (계정별) ----------------------------------------------------------
 
-class Subjects:
+class Subjects(UserFile):
     """과목 목록을 계정마다 따로 저장.
 
     학교급에 맞는 기본 과목으로 시작하고, 이름·하루 한도를 바꾸거나 새 과목을
@@ -691,19 +717,13 @@ class Subjects:
 
     MAX_ITEMS = 20
     MAX_NAME = 20
-
-    def __init__(self, path=SUBJECTS_PATH):
-        self.path = path
+    PATH = SUBJECTS_PATH
 
     def _load(self, user):
-        row = load_json(self.path, {}).get(user)
-        items = row.get("items") if isinstance(row, dict) else None
-        return items if isinstance(items, list) else None
+        return self._items(user)
 
     def _save(self, user, items):
-        data = load_json(self.path, {})
-        data[user] = {"items": items}
-        save_json(self.path, data)
+        self._put(user, {"items": items})
 
     def seed(self, user, level):
         """가입할 때 학교급에 맞는 기본 과목을 만들어 준다."""
@@ -720,10 +740,7 @@ class Subjects:
         return items
 
     def find(self, user, subject_id):
-        for item in self.all(user):
-            if item.get("id") == subject_id:
-                return item
-        return None
+        return find_by_id(self.all(user), subject_id)
 
     def add(self, user, name, limit=None):
         items = self.all(user)
@@ -765,12 +782,11 @@ class Subjects:
 
     def remove(self, user, subject_id):
         items = self.all(user)
-        for item in items:
-            if item.get("id") == subject_id:
-                items.remove(item)
-                self._save(user, items)
-                return item
-        return None
+        item = find_by_id(items, subject_id)
+        if item is not None:
+            items.remove(item)
+            self._save(user, items)
+        return item
 
 
 def valid_limit(value):
@@ -788,19 +804,15 @@ def valid_limit(value):
 
 # --- AI에게 보낸 질문 (계정별) -----------------------------------------------
 
-class Asks:
+class Asks(UserFile):
     """보낸 질문을 계정마다 저장. 나중에 AI를 붙이면 answer 를 채워 넣습니다."""
 
     MAX_LEN = 500
     KEEP = 100      # 최근 몇 개까지 보관할지
-
-    def __init__(self, path=ASKS_PATH):
-        self.path = path
+    PATH = ASKS_PATH
 
     def all(self, user):
-        row = load_json(self.path, {}).get(user)
-        items = row.get("items") if isinstance(row, dict) else None
-        return items if isinstance(items, list) else []
+        return self._items(user) or []
 
     def add(self, user, text):
         items = self.all(user)
@@ -811,21 +823,17 @@ class Asks:
             "asked_at": datetime.datetime.now().isoformat(timespec="minutes"),
         }
         items.insert(0, item)          # 최근 질문이 위로
-        data = load_json(self.path, {})
-        data[user] = {"items": items[:self.KEEP]}
-        save_json(self.path, data)
+        self._put(user, {"items": items[:self.KEEP]})
         return item
 
     def remove(self, user, item_id):
         items = self.all(user)
-        for item in items:
-            if item.get("id") == item_id:
-                items.remove(item)
-                data = load_json(self.path, {})
-                data[user] = {"items": items}
-                save_json(self.path, data)
-                return True
-        return False
+        item = find_by_id(items, item_id)
+        if item is None:
+            return False
+        items.remove(item)
+        self._put(user, {"items": items})
+        return True
 
 
 # --- 결제 (계정별) ----------------------------------------------------------
@@ -854,10 +862,7 @@ class Payments:
         save_json(self.path, {"items": rows[:self.KEEP]})
 
     def find(self, order_id):
-        for row in self.all():
-            if row.get("id") == order_id:
-                return row
-        return None
+        return find_by_id(self.all(), order_id)
 
     def add(self, user, plan, auto=False):
         row = {
@@ -882,12 +887,11 @@ class Payments:
 
     def update(self, order_id, **fields):
         rows = self.all()
-        for row in rows:
-            if row.get("id") == order_id:
-                row.update(fields)
-                self._save(rows)
-                return row
-        return None
+        row = find_by_id(rows, order_id)
+        if row is not None:
+            row.update(fields)
+            self._save(rows)
+        return row
 
     def pending(self, user=None):
         return [r for r in self.all(user) if r.get("status") == "pending"]
@@ -895,7 +899,7 @@ class Payments:
 
 # --- 문제 (계정별) ----------------------------------------------------------
 
-class Quiz:
+class Quiz(UserFile):
     """문제와 정답을 계정마다 따로 저장.
 
     한 문제는 {id, question, answer, note, wrong, tries, misses} 꼴입니다.
@@ -904,28 +908,19 @@ class Quiz:
 
     MAX_LEN = 300
     MAX_ITEMS = 500
-
-    def __init__(self, path=QUIZ_PATH):
-        self.path = path
+    PATH = QUIZ_PATH
 
     def _load(self, user):
-        row = load_json(self.path, {}).get(user)
-        items = row.get("items") if isinstance(row, dict) else None
-        return items if isinstance(items, list) else []
+        return self._items(user) or []
 
     def _save(self, user, items):
-        data = load_json(self.path, {})
-        data[user] = {"items": items}
-        save_json(self.path, data)
+        self._put(user, {"items": items})
 
     def all(self, user):
         return self._load(user)
 
     def find(self, user, item_id):
-        for item in self._load(user):
-            if item.get("id") == item_id:
-                return item
-        return None
+        return find_by_id(self._load(user), item_id)
 
     def add(self, user, subject, question, answer, note=None,
             level=None, grade=None, main=None):
@@ -952,12 +947,12 @@ class Quiz:
 
     def remove(self, user, item_id):
         items = self._load(user)
-        for item in items:
-            if item.get("id") == item_id:
-                items.remove(item)
-                self._save(user, items)
-                return True
-        return False
+        item = find_by_id(items, item_id)
+        if item is None:
+            return False
+        items.remove(item)
+        self._save(user, items)
+        return True
 
     def set_subject(self, user, item_id, subject=None, main=...):
         """보관 과목이나 주된 과목을 바꾼다.
@@ -965,15 +960,15 @@ class Quiz:
         '기타'에 넣어 둔 문제의 주된 과목을 나중에 정해 줄 때 씁니다.
         """
         items = self._load(user)
-        for item in items:
-            if item.get("id") == item_id:
-                if subject:
-                    item["subject"] = subject
-                if main is not ...:
-                    item["main"] = main
-                self._save(user, items)
-                return item
-        return None
+        item = find_by_id(items, item_id)
+        if item is None:
+            return None
+        if subject:
+            item["subject"] = subject
+        if main is not ...:
+            item["main"] = main
+        self._save(user, items)
+        return item
 
     def move_subject(self, user, old, new):
         """과목을 지울 때 그 과목의 문제들을 다른 과목으로 옮긴다."""
@@ -1126,7 +1121,7 @@ REPEAT_KEYS = {r["key"]: r["name"] for r in REPEATS}
 WEEKDAY_NAMES = ["월", "화", "수", "목", "금", "토", "일"]
 
 
-class Plans:
+class Plans(UserFile):
     """계획 목록과 시험일을 계정마다 따로 저장.
 
     항목 하나는 {id, text, time, end, subject, repeat, done_at} 꼴입니다.
@@ -1139,25 +1134,21 @@ class Plans:
     MAX_TEXT = 60
     MAX_ITEMS = 300
     KEEP_DONE = 90        # 되풀이 계획에서 끝낸 날을 며칠치까지 남길지
-
-    def __init__(self, path=PLANS_PATH):
-        self.path = path
+    PATH = PLANS_PATH
 
     def _empty(self):
         return {"exam": None, "items": []}
 
     def _load(self, user):
-        row = load_json(self.path, {}).get(user)
-        if not isinstance(row, dict):
+        row = self._row(user)
+        if row is None:
             return self._empty()
         items = row.get("items")
         return {"exam": row.get("exam"),
                 "items": items if isinstance(items, list) else []}
 
     def _save(self, user, row):
-        data = load_json(self.path, {})
-        data[user] = row
-        save_json(self.path, data)
+        self._put(user, row)
 
     @staticmethod
     def shows_today(item, day=None):
@@ -1204,10 +1195,7 @@ class Plans:
         return row
 
     def _find(self, row, item_id):
-        for item in row["items"]:
-            if item.get("id") == item_id:
-                return item
-        return None
+        return find_by_id(row["items"], item_id)
 
     def add(self, user, text, time=None, end=None, subject=None, repeat=None,
             until=None, auto=False, minutes=None):
@@ -1546,14 +1534,12 @@ def start_session(username, remember):
     session.permanent = bool(remember)   # 켜면 REMEMBER_DAYS 동안 유지
 
 
-@app.get("/api/me")
-def get_me():
-    user = session.get("user")
+def account_payload(user):
+    """화면이 알아야 할 '나' 정보. 내 정보·가입·로그인·학년 바꾸기·비밀번호
+    재설정이 모두 이것 하나를 돌려준다 (예전에는 다섯 곳에 따로 적혀 있었다)."""
     row = users.get(user) if user else None
-    if user and not row:
-        session.clear()
-        user = None
-    return jsonify({
+    state = users.member_state(row)
+    return {
         "user": user,
         "name": (row or {}).get("name") or user,
         "birth": (row or {}).get("birth"),
@@ -1566,11 +1552,20 @@ def get_me():
         "themes": THEMES,
         "dark": (row or {}).get("dark") or DEFAULT_DARK,
         "darks": DARK_MODES,
-        "member_until": users.member_state(row)["until"],
-        "member_left": users.member_state(row)["left"],
+        "member_until": state["until"],
+        "member_left": state["left"],
         "has_users": users.count() > 0,
         "levels": LEVELS,
-    })
+    }
+
+
+@app.get("/api/me")
+def get_me():
+    user = session.get("user")
+    if user and not users.get(user):
+        session.clear()
+        user = None
+    return jsonify(account_payload(user))
 
 
 @app.patch("/api/me")
@@ -1582,18 +1577,7 @@ def patch_me(user):
         users.set_school(user, body.get("level"), body.get("grade"))
     except ValueError as err:
         return jsonify({"error": str(err)}), 400
-    row = users.get(user)
-    return jsonify({"user": user, "name": row.get("name"),
-                    "level": row.get("level"), "grade": row.get("grade"),
-                    "school": school_label(row),
-                    "admin": user in ADMIN_USERS,
-                    "member": users.is_member(user),
-                    "theme": (users.get(user) or {}).get("theme")
-                             or DEFAULT_THEME, "themes": THEMES,
-                    "dark": (users.get(user) or {}).get("dark")
-                            or DEFAULT_DARK, "darks": DARK_MODES,
-                    "has_users": True,
-                    "levels": LEVELS})
+    return jsonify(account_payload(user))
 
 
 def migrate_legacy_data(user):
@@ -1698,17 +1682,7 @@ def post_signup():
         migrate_legacy_data(username)
     subjects.seed(username, body.get("level"))   # 학교급에 맞는 기본 과목
     start_session(username, body.get("remember"))
-    row = users.get(username)
-    return jsonify({"user": username, "name": row["name"],
-                    "birth": row["birth"], "level": row["level"],
-                    "grade": row["grade"], "school": school_label(row),
-                    "admin": username in ADMIN_USERS,
-                    "member": users.is_member(username),
-                    "theme": (users.get(username) or {}).get("theme")
-                             or DEFAULT_THEME, "themes": THEMES,
-                    "dark": (users.get(username) or {}).get("dark")
-                            or DEFAULT_DARK, "darks": DARK_MODES,
-                    "has_users": True, "levels": LEVELS}), 201
+    return jsonify(account_payload(username)), 201
 
 
 @app.post("/api/login")
@@ -1718,17 +1692,7 @@ def post_login():
     if not users.check(username, body.get("password")):
         return jsonify({"error": "아이디 또는 비밀번호가 맞지 않습니다"}), 401
     start_session(username, body.get("remember"))
-    row = users.get(username)
-    return jsonify({"user": username, "name": row.get("name") or username,
-                    "birth": row.get("birth"), "level": row.get("level"),
-                    "grade": row.get("grade"), "school": school_label(row),
-                    "admin": username in ADMIN_USERS,
-                    "member": users.is_member(username),
-                    "theme": (users.get(username) or {}).get("theme")
-                             or DEFAULT_THEME, "themes": THEMES,
-                    "dark": (users.get(username) or {}).get("dark")
-                            or DEFAULT_DARK, "darks": DARK_MODES,
-                    "has_users": True, "levels": LEVELS})
+    return jsonify(account_payload(username))
 
 
 @app.post("/api/logout")
@@ -1783,17 +1747,7 @@ def post_reset_password():
 
     _reset_fails.pop(username, None)
     start_session(username, body.get("remember"))
-    row = users.get(username)
-    return jsonify({"user": username, "name": row.get("name") or username,
-                    "birth": row.get("birth"), "level": row.get("level"),
-                    "grade": row.get("grade"), "school": school_label(row),
-                    "admin": username in ADMIN_USERS,
-                    "member": users.is_member(username),
-                    "theme": (users.get(username) or {}).get("theme")
-                             or DEFAULT_THEME, "themes": THEMES,
-                    "dark": (users.get(username) or {}).get("dark")
-                            or DEFAULT_DARK, "darks": DARK_MODES,
-                    "has_users": True, "levels": LEVELS})
+    return jsonify(account_payload(username))
 
 
 # 이름과 생년월일을 바꿔 가며 찍어 보는 것을 막는다 {접속 주소: [실패횟수, 풀리는 시각]}

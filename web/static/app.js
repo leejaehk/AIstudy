@@ -2,6 +2,13 @@
 
 const $ = (sel) => document.querySelector(sel);
 
+/* 태그를 만들고 class 를 붙인다. make('div', 'quiz-body') */
+function make(tag, className) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  return el;
+}
+
 /* 화면에 없는 자리에 손을 대도 멈추지 않게. 예전 화면(HTML)이 브라우저에
    남아 있을 때 스크립트 전체가 죽는 것을 막는다. */
 function on(sel, event, handler) {
@@ -398,29 +405,23 @@ function renderAsks(items) {
   const list = $('#ask-list');
   list.textContent = '';
   items.forEach((item) => {
-    const li = document.createElement('li');
-    li.className = 'quiz-item ask-item';
+    const li = make('li', 'quiz-item ask-item');
 
-    const body = document.createElement('div');
-    body.className = 'quiz-body';
+    const body = make('div', 'quiz-body');
 
-    const q = document.createElement('span');
-    q.className = 'q';
+    const q = make('span', 'q');
     q.textContent = item.text;
     body.appendChild(q);
 
-    const state = document.createElement('span');
-    state.className = 'pending';
+    const state = make('span', 'pending');
     state.textContent = item.answer || 'AI 답변 기능은 아직 연결 전이에요';
     body.appendChild(state);
 
-    const when = document.createElement('span');
-    when.className = 'when';
+    const when = make('span', 'when');
     when.textContent = item.asked_at.replace('T', ' ');
     body.appendChild(when);
 
-    const del = document.createElement('button');
-    del.className = 'del';
+    const del = make('button', 'del');
     del.textContent = '×';
     del.setAttribute('aria-label', '삭제');
     del.addEventListener('click', () => removeAsk(item));
@@ -562,17 +563,14 @@ function renderSubjects() {
   mySubjects.forEach((s) => {
     const n = counts[s.id] || 0;
     const li = document.createElement('li');
-    const btn = document.createElement('button');
-    btn.className = 'subject-card card';
+    const btn = make('button', 'subject-card card');
     btn.style.setProperty('--accent', s.color || '#7c3aed');
     btn.dataset.subject = s.id;
 
-    const name = document.createElement('span');
-    name.className = 'subject-name';
+    const name = make('span', 'subject-name');
     name.textContent = s.name;
 
-    const info = document.createElement('span');
-    info.className = 'subject-info';
+    const info = make('span', 'subject-info');
     if (s.left === null) {
       info.textContent = `문제 ${n}개 · 무제한`;
     } else if (s.left === 0) {
@@ -582,8 +580,7 @@ function renderSubjects() {
       info.textContent = `문제 ${n}개 · 오늘 ${s.left}번 남음`;
     }
 
-    const chev = document.createElement('span');
-    chev.className = 'chev';
+    const chev = make('span', 'chev');
     chev.textContent = '›';
 
     btn.append(name, info, chev);
@@ -922,19 +919,15 @@ function renderDone() {
 function fillList(list, items, withStat) {
   list.textContent = '';
   items.forEach((item) => {
-    const li = document.createElement('li');
-    li.className = 'quiz-item' + (item.wrong ? ' miss' : '');
+    const li = make('li', 'quiz-item' + (item.wrong ? ' miss' : ''));
 
-    const body = document.createElement('div');
-    body.className = 'quiz-body';
+    const body = make('div', 'quiz-body');
 
-    const q = document.createElement('span');
-    q.className = 'q';
+    const q = make('span', 'q');
     q.textContent = item.question;
     body.appendChild(q);
 
-    const a = document.createElement('span');
-    a.className = 'a';
+    const a = make('span', 'a');
     const subject = SUBJECT_NAMES[item.subject];
     a.textContent = (withStat || !subject)
       ? `정답 ${item.answer}`
@@ -942,21 +935,18 @@ function fillList(list, items, withStat) {
     body.appendChild(a);
 
     if (!withStat && item.state_name) {
-      const tag = document.createElement('span');
-      tag.className = `state-tag st-${item.state}`;
+      const tag = make('span', `state-tag st-${item.state}`);
       tag.textContent = item.state_name;
       body.appendChild(tag);
     }
 
     if (item.note) {
-      const n = document.createElement('span');
-      n.className = 'n';
+      const n = make('span', 'n');
       n.textContent = item.note;
       body.appendChild(n);
     }
     if (!withStat && item.state) {          // 문제 기록 — 상태와 복습
-      const r = document.createElement('span');
-      r.className = 'r' + (item.due_today ? ' now' : '');
+      const r = make('span', 'r' + (item.due_today ? ' now' : ''));
       r.textContent = [
         item.state === 'wrong' ? dueLabel(item) : null,
         item.state === 'wrong' ? `복습 ${item.stage} / ${item.steps}` : null,
@@ -985,14 +975,12 @@ function fillList(list, items, withStat) {
       body.appendChild(pick);
     }
     if (withStat && item.tries) {
-      const s = document.createElement('span');
-      s.className = 'stat';
+      const s = make('span', 'stat');
       s.textContent = `${item.tries}번 품 · ${item.misses}번 틀림`;
       body.appendChild(s);
     }
 
-    const del = document.createElement('button');
-    del.className = 'del';
+    const del = make('button', 'del');
     del.textContent = '×';
     del.setAttribute('aria-label', '삭제');
     del.addEventListener('click', () => removeQuiz(item));
@@ -1054,31 +1042,25 @@ function fillFindWhere() {
 }
 
 function foundRow(item) {
-  const li = document.createElement('li');
-  li.className = 'quiz-item' + (item.wrong ? ' miss' : '');
+  const li = make('li', 'quiz-item' + (item.wrong ? ' miss' : ''));
 
-  const body = document.createElement('div');
-  body.className = 'quiz-body';
+  const body = make('div', 'quiz-body');
 
-  const q = document.createElement('span');
-  q.className = 'q';
+  const q = make('span', 'q');
   q.textContent = item.question;
   body.appendChild(q);
 
-  const a = document.createElement('span');
-  a.className = 'a';
+  const a = make('span', 'a');
   a.textContent = `${item.subject_name} · 정답 ${item.answer}`;
   body.appendChild(a);
 
   if (item.note) {
-    const n = document.createElement('span');
-    n.className = 'n';
+    const n = make('span', 'n');
     n.textContent = item.note;
     body.appendChild(n);
   }
 
-  const 기록 = document.createElement('span');
-  기록.className = 'r';
+  const 기록 = make('span', 'r');
   기록.textContent = [
     item.last_at ? `${item.last_at}에 품` : '아직 안 풀었어요',
     item.tries ? `${item.tries}번 풀어 ${item.misses || 0}번 틀림` : null,
@@ -1208,32 +1190,27 @@ async function checkAnswer() {
 
     box.textContent = '';
     box.className = 'play-result ' + (res.correct ? 'right' : 'wrong');
-    const mark = document.createElement('p');
-    mark.className = 'mark';
+    const mark = make('p', 'mark');
     mark.textContent = res.correct ? '정답이에요!' : '틀렸어요';
     box.appendChild(mark);
 
     if (!res.correct) {
-      const ans = document.createElement('p');
-      ans.className = 'ans';
+      const ans = make('p', 'ans');
       ans.textContent = `정답: ${res.answer}`;
       box.appendChild(ans);
     }
     if (res.charged && res.charged.name) {
-      const who = document.createElement('p');
-      who.className = 'note';
+      const who = make('p', 'note');
       who.textContent = `${res.charged.name} 횟수 1회 사용`;
       box.appendChild(who);
     }
     if (res.plan_done) {
-      const p = document.createElement('p');
-      p.className = 'note';
+      const p = make('p', 'note');
       p.textContent = `계획 '${res.plan_done}' 을(를) 해냈어요`;
       box.appendChild(p);
     }
     if (res.review) {          // 복습으로 푼 문제 — 다음에 언제 볼지 알려 준다
-      const next = document.createElement('p');
-      next.className = 'note';
+      const next = make('p', 'note');
       if (res.graduated) {
         next.textContent = '다 외웠어요! 오답 노트에서 빠집니다';
       } else if (res.correct) {
@@ -1246,8 +1223,7 @@ async function checkAnswer() {
       box.appendChild(next);
     }
     if (res.note) {
-      const note = document.createElement('p');
-      note.className = 'note';
+      const note = make('p', 'note');
       note.textContent = res.note;
       box.appendChild(note);
     }
@@ -1375,8 +1351,7 @@ on('#auto-clear', 'click', async () => {
    보는 것이 자연스럽기 때문.                                    */
 
 function statTile(label, value, unit) {
-  const box = document.createElement('div');
-  box.className = 'tile';
+  const box = make('div', 'tile');
   const n = document.createElement('strong');
   n.textContent = value;
   if (unit) {
@@ -1419,16 +1394,13 @@ function renderStatBars(data) {
   const top = Math.max(1, ...data.bars.map((b) => b.solved));
 
   data.bars.forEach((b, i) => {
-    const li = document.createElement('li');
-    li.className = 'bar' + (i === data.bars.length - 1 ? ' today' : '');
+    const li = make('li', 'bar' + (i === data.bars.length - 1 ? ' today' : ''));
     li.title = `${b.date} · ${b.solved}문제 중 ${b.correct}개 정답`;
 
-    const stack = document.createElement('span');
-    stack.className = 'bar-stack';
+    const stack = make('span', 'bar-stack');
     stack.style.height = `${Math.round(b.solved / top * 100)}%`;
 
-    const good = document.createElement('span');
-    good.className = 'bar-good';
+    const good = make('span', 'bar-good');
     good.style.height = b.solved
       ? `${Math.round(b.correct / b.solved * 100)}%` : '0%';
     stack.appendChild(good);
@@ -1462,21 +1434,17 @@ function renderStatSubjects(data) {
   data.subjects.forEach((sub) => {
     const li = document.createElement('li');
 
-    const name = document.createElement('span');
-    name.className = 'sub-name';
+    const name = make('span', 'sub-name');
     name.textContent = sub.name;
     li.appendChild(name);
 
-    const track = document.createElement('span');
-    track.className = 'sub-track';
-    const fill = document.createElement('span');
-    fill.className = 'sub-fill' + (sub.rate < 60 ? ' weak' : '');
+    const track = make('span', 'sub-track');
+    const fill = make('span', 'sub-fill' + (sub.rate < 60 ? ' weak' : ''));
     fill.style.width = `${sub.rate}%`;
     track.appendChild(fill);
     li.appendChild(track);
 
-    const num = document.createElement('span');
-    num.className = 'sub-num';
+    const num = make('span', 'sub-num');
     num.textContent = `${sub.rate}% (${sub.correct}/${sub.solved})`;
     li.appendChild(num);
 
@@ -1533,8 +1501,7 @@ function renderPlans({ exam, items, repeats }) {
 }
 
 function doneHeading(count) {
-  const li = document.createElement('li');
-  li.className = 'group done-group';
+  const li = make('li', 'group done-group');
   li.textContent = `완료 ${count}개`;
   return li;
 }
@@ -1577,11 +1544,9 @@ function spentLabel(item) {
 }
 
 function timerRow(item) {
-  const box = document.createElement('div');
-  box.className = 'timer-row';
+  const box = make('div', 'timer-row');
 
-  const 글 = document.createElement('span');
-  글.className = 'timer-text';
+  const 글 = make('span', 'timer-text');
   글.textContent = spentLabel(item);
   box.appendChild(글);
 
@@ -1643,20 +1608,16 @@ async function 시간멈추기() {
 }
 
 function planRow(item) {
-  const li = document.createElement('li');
-  li.className = 'plan-item' + (item.done_at ? ' done' : '');
+  const li = make('li', 'plan-item' + (item.done_at ? ' done' : ''));
 
-  const check = document.createElement('button');
-  check.className = 'check';
+  const check = make('button', 'check');
   check.textContent = '✓';
   check.setAttribute('aria-label', item.done_at ? '완료 취소' : '완료로 표시');
   check.addEventListener('click', () => toggle(item));
 
-  const body = document.createElement('div');
-  body.className = 'plan-body';
+  const body = make('div', 'plan-body');
 
-  const text = document.createElement('span');
-  text.className = 'text';
+  const text = make('span', 'text');
   text.textContent = item.text;          // 사용자가 쓴 글자는 그대로 넣는다
   body.appendChild(text);
 
@@ -1664,8 +1625,7 @@ function planRow(item) {
   if (when) body.appendChild(when);
 
   if (item.auto) {
-    const tag = document.createElement('span');
-    tag.className = 'plan-auto';
+    const tag = make('span', 'plan-auto');
     tag.textContent = '자동';
     body.appendChild(tag);
 
@@ -1674,8 +1634,7 @@ function planRow(item) {
   }
 
   if (item.repeat_name) {
-    const rep = document.createElement('span');
-    rep.className = 'plan-repeat';
+    const rep = make('span', 'plan-repeat');
     rep.textContent = item.weekday_name
       ? `매주 ${item.weekday_name}요일` : item.repeat_name;
     body.appendChild(rep);
@@ -1693,8 +1652,7 @@ function planRow(item) {
     body.appendChild(go2);
   }
 
-  const del = document.createElement('button');
-  del.className = 'del';
+  const del = make('button', 'del');
   del.textContent = '×';
   del.setAttribute('aria-label', '삭제');
   del.addEventListener('click', () => remove(item));
@@ -1705,8 +1663,7 @@ function planRow(item) {
 
 function whenLabel(item) {
   if (!item.time) return null;           // 날짜는 묶음 제목에 이미 있다
-  const el = document.createElement('span');
-  el.className = 'when';
+  const el = make('span', 'when');
   el.textContent = item.end ? `${item.time} – ${item.end}` : item.time;
   return el;
 }
@@ -1816,20 +1773,17 @@ function renderShareList() {
   넣은과목.forEach((sub) => {
     const li = document.createElement('li');
 
-    const name = document.createElement('span');
-    name.className = 'share-name';
+    const name = make('span', 'share-name');
     name.textContent = sub.name;
     li.appendChild(name);
 
-    const rate = document.createElement('span');
-    rate.className = 'share-rate';
+    const rate = make('span', 'share-rate');
     rate.textContent = sub.rate === null || sub.rate === undefined
       ? '아직 안 풂' : `정답률 ${sub.rate}%`;
     li.appendChild(rate);
 
     // 시간·분을 따로 고른다
-    const 때 = document.createElement('div');
-    때.className = 'share-time';
+    const 때 = make('div', 'share-time');
     const 시 = document.createElement('select');
     시.setAttribute('aria-label', `${sub.name} 시간`);
     const 분 = document.createElement('select');
@@ -1842,11 +1796,9 @@ function renderShareList() {
     };
     시.addEventListener('change', 고침);
     분.addEventListener('change', 고침);
-    const 시글 = document.createElement('span');
-    시글.className = 'pick-unit';
+    const 시글 = make('span', 'pick-unit');
     시글.textContent = '시간';
-    const 분글 = document.createElement('span');
-    분글.className = 'pick-unit';
+    const 분글 = make('span', 'pick-unit');
     분글.textContent = '분';
     때.append(시, 시글, 분, 분글);
     li.appendChild(때);
@@ -2322,8 +2274,7 @@ function renderBillNow() {
   const box = $('#bill-now');
   box.textContent = '';
 
-  const line = document.createElement('p');
-  line.className = 'bill-line';
+  const line = make('p', 'bill-line');
   if (billing.admin) {
     line.textContent = '관리자는 언제나 회원입니다';
   } else if (billing.member) {
@@ -2336,8 +2287,7 @@ function renderBillNow() {
   }
   box.appendChild(line);
 
-  const hint = document.createElement('p');
-  hint.className = 'bill-hint';
+  const hint = make('p', 'bill-hint');
   hint.textContent = billing.member
     ? '기간을 더 사면 남은 기간 뒤로 이어집니다.'
     : '비회원은 하루에 문제 만들기 5개, AI 질문 10번까지 쓸 수 있어요.';
@@ -2368,8 +2318,7 @@ function renderPayPlans() {
 
     const save = Math.round((1 - (plan.price / plan.days) / cheapest) * 100);
     if (save >= 5) {
-      const tag = document.createElement('span');
-      tag.className = 'plan-save';
+      const tag = make('span', 'plan-save');
       tag.textContent = `${save}% 싸요`;
       btn.appendChild(tag);
     }
@@ -2378,8 +2327,7 @@ function renderPayPlans() {
     name.textContent = plan.name;
     btn.appendChild(name);
 
-    const price = document.createElement('span');
-    price.className = 'plan-price';
+    const price = make('span', 'plan-price');
     price.textContent = money(plan.price);
     btn.appendChild(price);
 
@@ -2432,22 +2380,18 @@ function renderOrders() {
   $('#order-label').hidden = !billing.orders.length;
 
   billing.orders.forEach((o) => {
-    const li = document.createElement('li');
-    li.className = 'card order';
+    const li = make('li', 'card order');
 
-    const top = document.createElement('div');
-    top.className = 'order-top';
+    const top = make('div', 'order-top');
     const name = document.createElement('strong');
     name.textContent = `${o.name} · ${money(o.price)}`;
     top.appendChild(name);
-    const state = document.createElement('span');
-    state.className = `order-state ${o.status}`;
+    const state = make('span', `order-state ${o.status}`);
     state.textContent = ORDER_STATE[o.status] || o.status;
     top.appendChild(state);
     li.appendChild(top);
 
-    const when = document.createElement('p');
-    when.className = 'order-when';
+    const when = make('p', 'order-when');
     when.textContent = [
       o.created_at.replace('T', ' ').slice(0, 16) + ' 신청',
       o.paid_at ? o.paid_at.replace('T', ' ').slice(0, 16) + ' 결제' : null,
@@ -2456,15 +2400,13 @@ function renderOrders() {
     li.appendChild(when);
 
     if (o.status === 'pending') {
-      const wait = document.createElement('p');
-      wait.className = 'order-wait';
+      const wait = make('p', 'order-wait');
       wait.textContent = billing.provider === 'manual'
         ? '입금이 확인되면 회원이 됩니다.'
         : '결제를 마쳤다면 아래 버튼을 눌러 주세요.';
       li.appendChild(wait);
 
-      const row = document.createElement('div');
-      row.className = 'account-buttons';
+      const row = make('div', 'account-buttons');
       const check = document.createElement('button');
       check.type = 'button';
       check.className = 'btn-sub';
@@ -2591,42 +2533,35 @@ function leftLabel(left) {
 }
 
 function accountRow(row) {
-  const li = document.createElement('li');
-  li.className = `account tier-${row.tier}`;
+  const li = make('li', `account tier-${row.tier}`);
 
-  const head = document.createElement('div');
-  head.className = 'account-head';
+  const head = make('div', 'account-head');
 
   const name = document.createElement('strong');
   name.textContent = row.name || row.user;
   head.appendChild(name);
 
-  const id = document.createElement('span');
-  id.className = 'account-id';
+  const id = make('span', 'account-id');
   id.textContent = '@' + row.user;
   head.appendChild(id);
 
-  const tier = document.createElement('span');
-  tier.className = `account-tag ${row.tier}`;
+  const tier = make('span', `account-tag ${row.tier}`);
   tier.textContent = (TIERS.find((t) => t.key === row.tier) || {}).name || '';
   head.appendChild(tier);
 
   if (row.expired) {
-    const gone = document.createElement('span');
-    gone.className = 'account-tag expired';
+    const gone = make('span', 'account-tag expired');
     gone.textContent = '기간 지남';
     head.appendChild(gone);
   }
   if (row.me) {
-    const mine = document.createElement('span');
-    mine.className = 'account-tag';
+    const mine = make('span', 'account-tag');
     mine.textContent = '나';
     head.appendChild(mine);
   }
   li.appendChild(head);
 
-  const info = document.createElement('p');
-  info.className = 'account-info';
+  const info = make('p', 'account-info');
   info.textContent = [
     row.school,
     row.birth,
@@ -2635,8 +2570,7 @@ function accountRow(row) {
   li.appendChild(info);
 
   if (row.last_seen) {
-    const seen = document.createElement('p');
-    seen.className = 'account-info';
+    const seen = make('p', 'account-info');
     seen.textContent = `마지막 사용 ${row.last_seen}`
       + (row.idle_days ? ` (${row.idle_days}일 전)` : ' (오늘)')
       + (row.auto_renew ? ' · 자동 결제 켬' : '');
@@ -2644,15 +2578,13 @@ function accountRow(row) {
   }
 
   if (row.member_until) {
-    const term = document.createElement('p');
-    term.className = 'account-term' + (row.expired ? ' gone' : '');
+    const term = make('p', 'account-term' + (row.expired ? ' gone' : ''));
     term.textContent = `회원 기간 ~ ${row.member_until}`
       + ` (${leftLabel(row.member_left)})`;
     li.appendChild(term);
   }
 
-  const stats = document.createElement('p');
-  stats.className = 'account-stats';
+  const stats = make('p', 'account-stats');
   [['문제', row.quiz], ['오답', row.wrong], ['계획', row.plans],
    ['질문', row.asks], ['과목', row.subjects]].forEach(([label, n]) => {
     const s = document.createElement('span');
@@ -2663,8 +2595,7 @@ function accountRow(row) {
 
   // 결제를 기다리는 신청 — 입금을 확인하면 승인한다
   (row.pending || []).forEach((o) => {
-    const wait = document.createElement('div');
-    wait.className = 'account-pending';
+    const wait = make('div', 'account-pending');
 
     const what = document.createElement('span');
     what.textContent = `결제 대기 · ${o.name} ${o.price.toLocaleString('ko-KR')}원`
@@ -2682,8 +2613,7 @@ function accountRow(row) {
 
   // 관리자는 언제나 회원이므로 바꿀 것이 없다
   if (row.tier !== 'admin') {
-    const row2 = document.createElement('div');
-    row2.className = 'account-buttons';
+    const row2 = make('div', 'account-buttons');
 
     const on = document.createElement('button');
     on.type = 'button';
@@ -2791,8 +2721,7 @@ function renderAccounts(data) {
     const rows = data.users.filter((u) => u.tier === tier.key);
     if (!rows.length) return;
 
-    const head = document.createElement('li');
-    head.className = `account-group ${tier.key}`;
+    const head = make('li', `account-group ${tier.key}`);
     const title = document.createElement('strong');
     title.textContent = `${tier.name} ${rows.length}명`;
     head.appendChild(title);
@@ -2853,8 +2782,7 @@ function renderSubjectEditor() {
   const list = $('#subject-edit-list');
   list.textContent = '';
   mySubjects.forEach((s) => {
-    const li = document.createElement('li');
-    li.className = 'subject-edit-row';
+    const li = make('li', 'subject-edit-row');
     li.style.setProperty('--accent', s.color || '#7c3aed');
 
     const name = document.createElement('input');
@@ -2886,8 +2814,7 @@ function renderSubjectEditor() {
     name.addEventListener('change', save);
     limit.addEventListener('change', save);
 
-    const del = document.createElement('button');
-    del.className = 'del';
+    const del = make('button', 'del');
     del.type = 'button';
     del.textContent = '×';
     del.setAttribute('aria-label', '과목 삭제');
