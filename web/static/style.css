@@ -339,6 +339,17 @@ button {
   text-align: center;
 }
 
+.auth-found {
+  margin: 0;
+  padding: 11px 13px;
+  border-radius: 11px;
+  background: #ecfdf5;
+  color: #047857;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+
 .auth-hint {
   margin: 0;
   font-size: 11.5px;

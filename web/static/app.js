@@ -37,8 +37,8 @@ async function api(path, method = 'GET', body) {
 }
 
 /* ── 살아있음 알리기 ───────────────────────────────────────
-   창이 열려 있는 동안 서버에 신호를 보낸다. 창을 모두 닫으면 신호가
-   끊기고 서버(검은 창)가 스스로 종료된다.                        */
+   창이 열려 있는 동안 서버에 신호를 보낸다. AUTO_STOP_SECONDS 를 켜 두면
+   신호가 끊겼을 때 서버(검은 창)가 스스로 종료된다.               */
 
 const ping = () => (quitting ? null : fetch('/api/ping').catch(() => {}));
 ping();
@@ -52,7 +52,7 @@ document.addEventListener('visibilitychange', () => {
    뒤로가기 버튼이 앱을 닫지 않고 이전 화면으로 돌아간다.        */
 
 function render() {
-  // "" | signup | login | reset | home | 카드key | 카드key/하위(과목)
+  // "" | signup | login | find-id | reset | home | 카드key | 카드key/하위(과목)
   const route = location.hash.slice(1);
   const [head, sub] = route.split('/');
   const card = head && document.querySelector(`.menu-card[data-key="${head}"]`);
@@ -60,7 +60,8 @@ function render() {
   if (quitting) return;   // 종료 화면은 그대로 둔다
 
   let id = 'splash';
-  if (head === 'signup' || head === 'login' || head === 'reset') {
+  if (head === 'signup' || head === 'login' || head === 'find-id'
+      || head === 'reset') {
     id = head;
   } else if (head === 'account') {
     if (!me.user) {
@@ -108,6 +109,8 @@ function render() {
     renderTierChip();
     renderBillEntry();
     $('#admin-entry').hidden = !me.admin;
+    $('#shutdown').hidden = !me.admin;
+    $('#shutdown-dot').hidden = !me.admin;
     loadUsage();
   }
 }
@@ -224,6 +227,27 @@ $('#login-form').addEventListener('submit', (e) => {
   }, $('#li-msg'), e.target.querySelector('.btn-auth'));
 });
 
+$('#find-id-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const button = e.target.querySelector('.btn-auth');
+  const found = $('#fi-found');
+  button.disabled = true;
+  found.hidden = true;
+  authError($('#fi-msg'), '');
+  try {
+    const data = await api('/api/find-id', 'POST', {
+      name: $('#fi-name').value.trim(),
+      birth: $('#fi-birth').value,
+    });
+    found.textContent = `찾은 아이디: ${data.ids.join(', ')}`;
+    found.hidden = false;
+  } catch (err) {
+    authError($('#fi-msg'), err.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
 $('#reset-form').addEventListener('submit', (e) => {
   e.preventDefault();
   submitAuth('/api/reset-password', {
@@ -251,21 +275,43 @@ $('#logout').addEventListener('click', async () => {
   go('login');
 });
 
-/* ── 앱 종료 ───────────────────────────────────────────── */
+/* ── 앱 닫기 / 서버 끄기 ───────────────────────────────── */
 
-$('#quit').addEventListener('click', async () => {
-  const msg = '앱을 종료할까요?\n\n'
-    + '폰에서도 접속이 끊깁니다.\n계획과 기록은 그대로 남습니다.';
-  if (!window.confirm(msg)) return;
-
+function showBye(title, text) {
   quitting = true;
   clearInterval(pingTimer);
+  $('#bye-title').textContent = title;
+  $('#bye-text').textContent = text;
   document.querySelectorAll('.screen').forEach((s) => {
     s.classList.toggle('active', s.id === 'bye');
   });
   window.scrollTo(0, 0);
-  // 서버는 답을 보낸 뒤 스스로 꺼지므로, 응답이 끊겨도 정상이다
-  fetch('/api/shutdown', { method: 'POST' }).catch(() => {});
+}
+
+/* 이 화면만 닫는다. 서버는 그대로 켜 둔다. 브라우저가 창 닫기를 막으면
+   안내 화면이 남는다. */
+$('#quit').addEventListener('click', () => {
+  showBye('앱을 닫았습니다', '이 창은 닫으셔도 됩니다.');
+  window.close();
+});
+
+/* 관리자만 보인다. 서버가 꺼지면 모든 사람의 접속이 끊긴다. */
+$('#shutdown').addEventListener('click', async () => {
+  const msg = '서버를 끌까요?\n\n'
+    + '모든 사람의 접속이 끊깁니다.\n계획과 기록은 그대로 남습니다.';
+  if (!window.confirm(msg)) return;
+
+  try {
+    const res = await fetch('/api/shutdown', { method: 'POST' });
+    if (!res.ok) {
+      window.alert('서버를 끄지 못했습니다');
+      return;
+    }
+  } catch (err) {
+    // 서버는 답을 보낸 뒤 스스로 꺼지므로, 응답이 끊겨도 정상이다
+  }
+  showBye('서버를 껐습니다',
+    '이 창은 닫으셔도 됩니다. 다시 쓰려면 웹앱 실행.bat 을 실행하세요.');
 });
 
 /* ── 오늘 사용횟수 ─────────────────────────────────────────
@@ -385,6 +431,19 @@ function renderAsks(items) {
   $('#ask-empty').hidden = items.length > 0;
 }
 
+/* 하루 횟수가 언제 새로 시작되는지. 서버 시계로 정하고, 보여 주는 시각만
+   보는 사람의 시간대로 바꾼다. */
+function resetNote() {
+  const left = usage.reset_at * 1000 - Date.now();
+  if (!(left > 0)) return '곧 초기화';
+  const clock = new Date(usage.reset_at * 1000).toLocaleTimeString('ko-KR',
+    { hour: 'numeric', minute: '2-digit' });
+  const minutes = Math.ceil(left / 60000);
+  const hours = Math.floor(minutes / 60);
+  const rest = hours ? `${hours}시간 ${minutes % 60}분` : `${minutes}분`;
+  return `${clock} 초기화 (${rest} 남음)`;
+}
+
 function renderAskCount() {
   const used = usage.ask_used || 0;
   const limit = usage.ask_limit;      // 회원·관리자는 null (무제한)
@@ -392,7 +451,8 @@ function renderAskCount() {
 
   el.textContent = usage.unlimited
     ? `오늘 질문 ${used}번 · 무제한`
-    : (limit ? `오늘 질문 ${used} / ${limit}번` : `오늘 질문 ${used}번`);
+    : (limit ? `오늘 질문 ${used} / ${limit}번 · ${resetNote()}`
+      : `오늘 질문 ${used}번`);
   el.hidden = false;
 
   const full = limit != null && used >= limit;
@@ -400,6 +460,19 @@ function renderAskCount() {
   btn.disabled = full;
   btn.textContent = full ? '오늘 질문을 다 썼어요' : '질문하기';
 }
+
+/* AI 질문 화면을 켜 둔 동안 남은 시간을 고치고, 시간이 되면 횟수를 새로 받는다 */
+setInterval(async () => {
+  if ($('#ask-count').hidden || !usage.ask_limit) return;
+  if (usage.reset_at * 1000 <= Date.now()) {
+    try {
+      usage = await api('/api/usage');
+    } catch (err) {
+      return;   // 다음 차례에 다시 받는다
+    }
+  }
+  renderAskCount();
+}, 30000);
 
 async function removeAsk(item) {
   try {

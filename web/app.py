@@ -151,8 +151,8 @@ IDLE_SKIP_DAYS = 14
 ADMIN_USERS = {"leejaehk"}
 
 # 브라우저를 모두 닫고 이 시간(초)이 지나면 서버가 스스로 꺼집니다.
-# 0 으로 두면 자동으로 꺼지지 않습니다 (Ctrl+C 로만 종료).
-AUTO_STOP_SECONDS = 60
+# 0 으로 두면 자동으로 꺼지지 않습니다 (서버 끄기 버튼이나 Ctrl+C 로 종료).
+AUTO_STOP_SECONDS = 0
 
 # '로그인 유지'를 켜면 이 기간 동안 다시 로그인하지 않아도 됩니다.
 REMEMBER_DAYS = 30
@@ -495,6 +495,13 @@ class Users:
         """비밀번호를 잊었을 때 본인 확인용."""
         row = self.get(username)
         return bool(row) and bool(birth) and row.get("birth") == birth
+
+    def find_ids(self, name, birth):
+        """아이디를 잊었을 때: 이름과 생년월일이 모두 맞는 아이디들."""
+        if not name or not birth:
+            return []
+        return [username for username, row in self.all().items()
+                if row.get("name") == name and row.get("birth") == birth]
 
     def set_password(self, username, password):
         if len(password or "") < PASSWORD_MIN:
@@ -1768,6 +1775,40 @@ def post_reset_password():
                     "has_users": True, "levels": LEVELS})
 
 
+# 이름과 생년월일을 바꿔 가며 찍어 보는 것을 막는다 {접속 주소: [실패횟수, 풀리는 시각]}
+_find_fails = {}
+
+
+def mask_id(username):
+    """아이디 일부를 가린다. 다 보여 주면 이름과 생년월일만 아는 사람이
+    비밀번호 재설정까지 할 수 있으므로, 본인이 알아볼 만큼만 보여 준다."""
+    if len(username) <= 3:
+        return username[0] + "*" * (len(username) - 1)
+    return username[:2] + "*" * (len(username) - 3) + username[-1]
+
+
+@app.post("/api/find-id")
+def post_find_id():
+    """아이디를 잊었을 때: 이름 + 생년월일이 맞으면 일부를 가려서 알려 준다."""
+    who = request.remote_addr
+    tries, until = _find_fails.get(who, (0, 0))
+    left = int(until - time.monotonic())
+    if tries >= RESET_MAX_TRIES and left > 0:
+        return jsonify({"error": f"여러 번 틀렸습니다. {(left + 59) // 60}분 뒤에 "
+                                 f"다시 시도해 주세요"}), 429
+
+    body = request.get_json(silent=True)
+    body = body if isinstance(body, dict) else {}
+    name = str(body.get("name") or "").strip()
+    found = users.find_ids(name, str(body.get("birth") or ""))
+    if not found:
+        _find_fails[who] = (tries + 1, time.monotonic() + RESET_LOCK_SECONDS)
+        return jsonify({"error": "이름과 생년월일이 맞는 계정이 없습니다"}), 404
+
+    _find_fails.pop(who, None)
+    return jsonify({"ids": [mask_id(one) for one in found]})
+
+
 # --- 과목 API ---------------------------------------------------------------
 #
 # 과목은 사람마다 다릅니다. 고등학교 선택과목처럼 과학이 물리학·화학으로
@@ -2164,8 +2205,11 @@ def usage_payload(user):
                 "left": None if endless else max(0, limit - used)}
 
     state = users.member_state(users.get(user))
+    tomorrow = datetime.date.today() + datetime.timedelta(days=1)
     return {
         "date": today_str(),
+        "reset_at": datetime.datetime.combine(
+            tomorrow, datetime.time.min).timestamp(),   # 횟수가 새로 시작되는 때
         "counts": counts,
         "unlimited": free,
         "member": free,
@@ -3232,10 +3276,10 @@ def get_ping():
 
 
 @app.post("/api/shutdown")
-@login_required
+@admin_required
 def post_shutdown(user):
-    """'앱 종료' 버튼. 답을 먼저 보낸 뒤 잠시 있다가 서버를 끈다."""
-    print("\n  앱 종료 버튼으로 서버를 종료합니다.")
+    """'서버 끄기' 버튼. 답을 먼저 보낸 뒤 잠시 있다가 서버를 끈다."""
+    print("\n  서버 끄기 버튼으로 서버를 종료합니다.")
     threading.Timer(0.5, lambda: os._exit(0)).start()
     return jsonify({"ok": True})
 
