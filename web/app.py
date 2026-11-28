@@ -146,9 +146,9 @@ RENEW_BEFORE_DAYS = 3
 IDLE_SKIP_DAYS = 14
 
 # 관리자 계정. 여기 적힌 아이디는 위 한도를 모두 무시하고,
-# 계정 정보도 일반 계정과 다른 파일(admins.json)에 저장됩니다.
+# 계정 정보는 accounts.json 의 "관리자" 칸에 저장됩니다.
 # 관리자를 늘리려면 이 줄에 아이디만 추가하면 됩니다.
-ADMIN_USERS = {"leejaehk"}
+ADMIN_USERS = {"leejaehk", "leejaehk1019"}
 
 # 브라우저를 모두 닫고 이 시간(초)이 지나면 서버가 스스로 꺼집니다.
 # 0 으로 두면 자동으로 꺼지지 않습니다 (서버 끄기 버튼이나 Ctrl+C 로 종료).
@@ -164,8 +164,12 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("AISTUDY_DATA_DIR") or BASE_DIR
 os.makedirs(DATA_DIR, exist_ok=True)
 
-USERS_PATH = os.path.join(DATA_DIR, "users.json")     # 일반 계정
-ADMINS_PATH = os.path.join(DATA_DIR, "admins.json")   # 관리자 계정
+# 계정은 accounts.json 한 파일에, 관리자 / 회원 / 비회원 칸으로 나눠 담는다.
+ACCOUNTS_PATH = os.path.join(DATA_DIR, "accounts.json")
+TIER_ADMIN, TIER_MEMBER, TIER_GUEST = "관리자", "회원", "비회원"
+# 예전에 쓰던 두 파일. 있으면 서버를 켤 때 accounts.json 으로 합친다.
+LEGACY_USERS_PATH = os.path.join(DATA_DIR, "users.json")
+LEGACY_ADMINS_PATH = os.path.join(DATA_DIR, "admins.json")
 USAGE_PATH = os.path.join(DATA_DIR, "usage.json")
 QUIZ_PATH = os.path.join(DATA_DIR, "quiz.json")
 PLANS_PATH = os.path.join(DATA_DIR, "plans.json")
@@ -247,32 +251,51 @@ PASSWORD_MIN = 6
 
 
 class Users:
-    """계정을 파일에 저장. 관리자와 일반 계정을 다른 파일에 나눠 담습니다.
+    """계정을 accounts.json 한 파일에 저장하고, 안을 등급별로 나눠 담습니다.
 
-      admins.json  — ADMIN_USERS 에 적힌 아이디
-      users.json   — 그 밖의 모든 계정
+      {"관리자": {아이디: {...}}, "회원": {...}, "비회원": {...}}
 
-    비밀번호는 암호화해서 넣기 때문에 두 파일 모두 원문이 들어가지 않습니다.
-    한 사람당 {password, name, birth, created_at} 을 담습니다.
+      관리자  — ADMIN_USERS 에 적힌 아이디
+      회원    — 회원 기간이 남아 있는 계정
+      비회원  — 그 밖의 모든 계정 (기간이 지난 회원도 여기로 돌아옵니다)
+
+    저장할 때마다 지금 등급에 맞는 칸으로 다시 나눠 넣습니다. 회원 기간이
+    지나도 그날 앱을 쓰거나 서버를 켜면 비회원 칸으로 옮겨집니다.
+    비밀번호는 암호화해서 넣기 때문에 원문이 들어가지 않습니다.
     """
 
-    def __init__(self, path=USERS_PATH, admin_path=ADMINS_PATH):
+    def __init__(self, path=ACCOUNTS_PATH):
         self.path = path
-        self.admin_path = admin_path
 
     @staticmethod
     def is_admin(username):
         return username in ADMIN_USERS
 
-    def path_for(self, username):
-        """이 아이디가 저장될 파일."""
-        return self.admin_path if self.is_admin(username) else self.path
+    def tier_of(self, username, row):
+        """이 계정이 들어갈 칸 이름."""
+        if self.is_admin(username):
+            return TIER_ADMIN
+        return TIER_MEMBER if self.member_state(row)["active"] else TIER_GUEST
+
+    def _load(self):
+        """칸을 풀어서 {아이디: 정보} 하나로 본다."""
+        raw = load_json(self.path, {})
+        flat = {}
+        for tier in (TIER_GUEST, TIER_MEMBER, TIER_ADMIN):   # 관리자 칸이 우선
+            group = raw.get(tier)
+            if isinstance(group, dict):
+                flat.update(group)
+        return flat
+
+    def _save(self, flat):
+        """지금 등급에 맞춰 칸을 나눠 저장한다."""
+        grouped = {TIER_ADMIN: {}, TIER_MEMBER: {}, TIER_GUEST: {}}
+        for username, row in flat.items():
+            grouped[self.tier_of(username, row)][username] = row
+        save_json(self.path, grouped)
 
     def all(self):
-        """두 파일을 합쳐서 본다 (같은 아이디면 관리자 쪽이 우선)."""
-        merged = load_json(self.path, {})
-        merged.update(load_json(self.admin_path, {}))
-        return merged
+        return self._load()
 
     def get(self, username):
         return self.all().get(username or "")
@@ -284,24 +307,32 @@ class Users:
         return len(self.all())
 
     def sort_out(self):
-        """관리자로 지정된 계정이 일반 파일에 있으면 관리자 파일로 옮긴다.
+        """칸이 지금 등급과 맞지 않는 계정을 옮긴다 (서버를 켤 때 등).
 
-        ADMIN_USERS 에 아이디를 새로 추가했을 때 자동으로 정리됩니다.
+        예전 파일(users.json / admins.json)이 있으면 accounts.json 으로 합치고,
+        예전 파일은 지우지 않고 .old 로 이름만 바꿔 남겨 둡니다.
+        옮긴 아이디들을 돌려줍니다.
         """
-        plain = load_json(self.path, {})
-        admins = load_json(self.admin_path, {})
-        moved = []
-        for name in list(plain):
-            if self.is_admin(name):
-                admins[name] = plain.pop(name)
-                moved.append(name)
-        for name in list(admins):          # 관리자에서 빠졌으면 되돌린다
-            if not self.is_admin(name):
-                plain[name] = admins.pop(name)
-                moved.append(name)
-        if moved:
-            save_json(self.path, plain)
-            save_json(self.admin_path, admins)
+        if not os.path.exists(self.path):
+            old = {}
+            for legacy in (LEGACY_USERS_PATH, LEGACY_ADMINS_PATH):
+                old.update(load_json(legacy, {}))
+            if old:
+                self._save(old)
+                for legacy in (LEGACY_USERS_PATH, LEGACY_ADMINS_PATH):
+                    try:
+                        os.replace(legacy, legacy + ".old")
+                    except OSError:
+                        pass   # 없거나 못 옮겨도 accounts.json 이 우선이다
+                return list(old)
+
+        raw = load_json(self.path, {})
+        moved = [username
+                 for tier, group in raw.items() if isinstance(group, dict)
+                 for username, row in group.items()
+                 if self.tier_of(username, row) != tier]
+        if moved or set(raw) != {TIER_ADMIN, TIER_MEMBER, TIER_GUEST}:
+            self._save(self._load())
         return moved
 
     def add(self, username, password, name, birth, level, grade):
@@ -316,8 +347,7 @@ class Users:
         level, grade = valid_school(level, grade)
         if self.exists(username):
             raise ValueError("이미 있는 아이디입니다")
-        path = self.path_for(username)      # 관리자면 admins.json 으로
-        data = load_json(path, {})
+        data = self._load()
         data[username] = {
             "password": generate_password_hash(password),
             "name": name.strip()[:20],
@@ -334,19 +364,18 @@ class Users:
             "auto_renew": False,   # 기간이 끝나면 자동으로 다시 결제할지
             "renew_plan": PLANS[0]["key"],
         }
-        save_json(path, data)
+        self._save(data)
         return username
 
     def set_school(self, username, level, grade):
         """학년이 올라갔을 때 바꾼다."""
         level, grade = valid_school(level, grade)
-        path = self.path_for(username)
-        data = load_json(path, {})
+        data = self._load()
         if username not in data:
             raise ValueError("없는 아이디입니다")
         data[username]["level"] = level
         data[username]["grade"] = grade
-        save_json(path, data)
+        self._save(data)
         return level, grade
 
     def is_member(self, username):
@@ -378,8 +407,7 @@ class Users:
         회원으로 바꾸면 오늘부터 days 일 동안입니다. 아직 기간이 남아 있으면
         남은 기간 뒤로 이어 붙입니다 (연장).
         """
-        path = self.path_for(username)
-        data = load_json(path, {})
+        data = self._load()
         if username not in data:
             raise ValueError("없는 아이디입니다")
         row = data[username]
@@ -388,7 +416,7 @@ class Users:
         if not member:
             row["member"] = False
             row["member_until"] = None
-            save_json(path, data)
+            self._save(data)
             return row
 
         days = MEMBER_DAYS if days is None else days
@@ -407,19 +435,18 @@ class Users:
         row["member_until"] = (start + datetime.timedelta(days=days)).isoformat()
         row["member_since"] = (row.get("member_since") if state["active"]
                                else today.isoformat())
-        save_json(path, data)
+        self._save(data)
         return row
 
     def touch(self, username):
         """오늘 앱을 썼다고 적어 둔다. 날짜가 바뀔 때만 파일에 쓴다."""
         today = datetime.date.today().isoformat()
-        path = self.path_for(username)
-        data = load_json(path, {})
+        data = self._load()
         row = data.get(username)
         if not row or row.get("last_seen") == today:
             return
         row["last_seen"] = today
-        save_json(path, data)
+        self._save(data)
 
     @staticmethod
     def idle_days(row):
@@ -432,57 +459,52 @@ class Users:
 
     def remove(self, username):
         """계정을 지운다. 그 사람의 자료는 purge_user 가 함께 치웁니다."""
-        path = self.path_for(username)
-        data = load_json(path, {})
+        data = self._load()
         if username not in data:
             raise ValueError("없는 아이디입니다")
         data.pop(username)
-        save_json(path, data)
+        self._save(data)
         return username
 
     def set_theme(self, username, color):
         """앱 색을 바꾼다. 계정에 저장해서 PC와 폰이 같은 색을 본다."""
         color = valid_theme(color)
-        path = self.path_for(username)
-        data = load_json(path, {})
+        data = self._load()
         if username not in data:
             raise ValueError("없는 아이디입니다")
         data[username]["theme"] = color
-        save_json(path, data)
+        self._save(data)
         return color
 
     def set_dark(self, username, mode):
         """밝게 / 어둡게 / 기기 설정 따르기."""
         if mode not in DARK_KEYS:
             raise ValueError("밝게·어둡게 중에서 골라 주세요")
-        path = self.path_for(username)
-        data = load_json(path, {})
+        data = self._load()
         if username not in data:
             raise ValueError("없는 아이디입니다")
         data[username]["dark"] = mode
-        save_json(path, data)
+        self._save(data)
         return mode
 
     def set_renew_note(self, username, note):
         """자동 결제를 건너뛴 까닭을 적어 둔다 (화면에 보여 주려고)."""
-        path = self.path_for(username)
-        data = load_json(path, {})
+        data = self._load()
         if username not in data or data[username].get("renew_note") == note:
             return
         data[username]["renew_note"] = note
-        save_json(path, data)
+        self._save(data)
 
     def set_renew(self, username, on=None, plan=None):
         """기간이 끝나면 자동으로 다시 결제할지, 무엇으로 할지."""
-        path = self.path_for(username)
-        data = load_json(path, {})
+        data = self._load()
         if username not in data:
             raise ValueError("없는 아이디입니다")
         if on is not None:
             data[username]["auto_renew"] = bool(on)
         if plan is not None:
             data[username]["renew_plan"] = plan
-        save_json(path, data)
+        self._save(data)
         return data[username]
 
     def check(self, username, password):
@@ -506,14 +528,13 @@ class Users:
     def set_password(self, username, password):
         if len(password or "") < PASSWORD_MIN:
             raise ValueError(f"비밀번호는 {PASSWORD_MIN}자 이상으로 지어 주세요")
-        path = self.path_for(username)
-        data = load_json(path, {})
+        data = self._load()
         if username not in data:
             raise ValueError("없는 아이디입니다")
         data[username]["password"] = generate_password_hash(password)
         data[username]["password_changed_at"] = \
             datetime.datetime.now().isoformat(timespec="seconds")
-        save_json(path, data)
+        self._save(data)
 
 
 def valid_school(level, grade):

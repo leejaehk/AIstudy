@@ -41,6 +41,21 @@ python web/app.py
 
 ## 등급
 
+계정은 `web/accounts.json` 한 파일에 **등급별 칸**으로 나눠 저장됩니다.
+
+```json
+{
+ "관리자": { "아이디": { ... } },
+ "회원":   { ... },
+ "비회원": { ... }
+}
+```
+
+저장할 때마다 지금 등급에 맞는 칸으로 다시 넣습니다. 회원 기간이 지난 계정은
+그날 앱을 쓰거나 서버를 켜면 `비회원` 칸으로 옮겨집니다. 예전 방식의
+`users.json` · `admins.json` 이 있으면 서버를 켤 때 자동으로 합치고, 예전 파일은
+`.old` 로 이름만 바꿔 남겨 둡니다. 이 파일은 개인정보라 GitHub에 올리지 않습니다.
+
 계정은 세 가지로 나뉩니다.
 
 | 등급 | 한도 | 기간 |
@@ -262,8 +277,7 @@ web/templates/         화면(HTML)
 web/static/            스타일, 스크립트, 아이콘
 ```
 
-기록은 서버에 저장되어 PC와 폰이 같은 내용을 봅니다. 개인 자료(`users.json`,
-`admins.json`, `quiz.json`, `plans.json`, `subjects.json`, `usage.json`,
+기록은 서버에 저장되어 PC와 폰이 같은 내용을 봅니다. 개인 자료(`accounts.json`, `quiz.json`, `plans.json`, `subjects.json`, `usage.json`,
 `asks.json`, `payments.json`, `stats.json`, `secret.key`)는 저장소에 올리지
 않습니다.
 
@@ -284,7 +298,7 @@ web/static/            스타일, 스크립트, 아이콘
 | `PAYMENT_PROVIDER` | 어느 결제사를 쓸지 (`manual` = 관리자가 입금 확인) |
 | `RENEW_BEFORE_DAYS` | 만료 며칠 전에 자동 갱신 신청을 만들지 |
 | `IDLE_SKIP_DAYS` | 며칠 안 쓰면 자동 결제를 건너뛸지 |
-| `ADMIN_USERS` | 관리자 아이디 — 모든 한도를 무시하고 `admins.json`에 저장 |
+| `ADMIN_USERS` | 관리자 아이디 — 모든 한도를 무시하고 `accounts.json`의 `관리자` 칸에 저장 |
 | `AUTO_STOP_SECONDS` | 창을 모두 닫고 몇 초 뒤에 서버를 끌지 (`0`이면 안 끔) |
 | `SUBJECT_HINTS` | 과목을 짐작할 때 쓰는 낱말들 |
 

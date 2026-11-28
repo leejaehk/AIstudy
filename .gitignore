@@ -6,8 +6,11 @@ web/subjects.json
 web/progress.json
 
 # 계정 정보와 쿠키 서명 열쇠 — 절대 올리면 안 됨
+web/accounts.json
 web/users.json
 web/admins.json
+web/*.old
+web/*.tmp
 web/asks.json
 web/payments.json
 web/stats.json

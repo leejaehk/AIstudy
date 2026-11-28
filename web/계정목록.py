@@ -39,9 +39,15 @@ def school(row):
 
 def main():
     people = []
-    for filename, tag in (("admins.json", "관리자"), ("users.json", "일반")):
-        for username, row in load(filename).items():
-            people.append((username, row, tag))
+    accounts = load("accounts.json")   # {"관리자": {...}, "회원": {...}, "비회원": {...}}
+    if accounts:
+        for tag in ("관리자", "회원", "비회원"):
+            for username, row in (accounts.get(tag) or {}).items():
+                people.append((username, row, tag))
+    else:                              # 예전 방식(두 파일)으로 저장돼 있을 때
+        for filename, tag in (("admins.json", "관리자"), ("users.json", "일반")):
+            for username, row in load(filename).items():
+                people.append((username, row, tag))
     people.sort(key=lambda p: p[1].get("created_at") or "")
 
     if not people:
