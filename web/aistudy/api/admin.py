@@ -5,26 +5,29 @@ from flask import jsonify, request
 
 from aistudy.api.account import purge_user
 from aistudy.api.billing import apply_payment
-from aistudy.config import ADMIN_USERS, MEMBER_DAYS
+from aistudy.config import MEMBER_DAYS
 from aistudy.data.accounts import school_label
-from aistudy.server import admin_required, app
+from aistudy.server import admin_required, app, is_server_owner
 from aistudy.stores import asks, payments, plans, quiz, subjects, users
 
 
 # --- 관리자 API -------------------------------------------------------------
 
 def account_row(name, row, viewer):
-    """관리자 화면에 보여 줄 한 사람의 요약. 비밀번호는 절대 담지 않는다."""
+    """관리자 화면에 보여 줄 한 사람의 요약. 비밀번호는 절대 담지 않는다.
+
+    서버장의 생년월일은 관리자에게 보여 주지 않는다 (본인 확인에 쓰이는 값).
+    """
     items = quiz.all(name)
     state = users.member_state(row)
     return {
         "user": name,
         "name": row.get("name") or name,
-        "birth": row.get("birth"),
+        "birth": None if is_server_owner(name) else row.get("birth"),
         "level": row.get("level"),
         "grade": row.get("grade"),
         "school": school_label(row),
-        "admin": name in ADMIN_USERS,
+        "admin": bool(row.get("admin")),
         "member": users.is_member(name),
         "member_since": row.get("member_since"),
         "member_until": state["until"],
@@ -34,7 +37,7 @@ def account_row(name, row, viewer):
         "last_seen": row.get("last_seen"),
         "idle_days": users.idle_days(row),
         "pending": payments.pending(name),   # 결제를 기다리는 주문
-        "tier": ("admin" if name in ADMIN_USERS
+        "tier": ("admin" if row.get("admin")
                  else "member" if state["active"] else "guest"),
         "created_at": row.get("created_at"),
         "me": name == viewer,
@@ -72,8 +75,10 @@ def delete_admin_user(user, username):
     """관리자가 다른 계정을 지운다 (시험용 계정 정리 등)."""
     if not users.exists(username):
         return jsonify({"error": "없는 아이디입니다"}), 404
-    if username in ADMIN_USERS:
+    if users.is_admin(username):
         return jsonify({"error": "관리자 계정은 지울 수 없습니다"}), 400
+    if is_server_owner(username):
+        return jsonify({"error": "서버장 계정은 지울 수 없습니다"}), 400
     users.remove(username)
     purge_user(username)
     return jsonify({"removed": username})
@@ -106,8 +111,11 @@ def patch_admin_user(user, username):
     row = users.get(username)
     if not row:
         return jsonify({"error": "없는 아이디입니다"}), 404
-    if username in ADMIN_USERS:
+    if users.is_admin(username):
         return jsonify({"error": "관리자는 언제나 회원입니다"}), 400
+    if is_server_owner(username):
+        return jsonify({"error": "서버장의 회원 기간은 관리자가 바꿀 수 "
+                                 "없습니다"}), 403
     try:
         users.set_member(username, body.get("member"), body.get("days"))
     except ValueError as err:

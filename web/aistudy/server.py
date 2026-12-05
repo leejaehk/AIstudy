@@ -20,13 +20,13 @@ from flask import (
 )
 
 from aistudy.config import (
-    ADMIN_USERS,
     APP_NAME,
     BASE_DIR,
     LEVELS,
     MENU_CARDS,
     REMEMBER_DAYS,
     SECRET_PATH,
+    SERVER_OWNERS,
     TAGLINE,
     VERSION,
 )
@@ -56,12 +56,22 @@ app.permanent_session_lifetime = datetime.timedelta(days=REMEMBER_DAYS)
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
 
 
-# 관리자 아이디는 이름만 보고 정해지므로, 같은 와이파이의 다른 사람이 먼저
-# 그 아이디로 가입하거나 생년월일로 비밀번호를 바꾸면 관리자를 빼앗긴다.
-# 그래서 관리자 가입과 비밀번호 재설정은 서버를 켠 PC에서만 받는다.
+# 관리자·서버장 아이디는 이름만 보고 정해지므로, 같은 와이파이의 다른 사람이
+# 먼저 그 아이디로 가입하거나 생년월일로 비밀번호를 바꾸면 그 자리를 빼앗긴다.
+# 그래서 이 계정들의 가입과 비밀번호 재설정은 서버를 켠 PC에서만 받는다.
 # (로그인은 폰에서도 된다. 비밀번호를 알아야 하니까.)
-ADMIN_ONLY_HERE = ("관리자 계정은 서버를 켠 PC에서만 만들거나 비밀번호를 "
-                   "다시 정할 수 있어요")
+ADMIN_ONLY_HERE = ("관리자·서버장 계정은 서버를 켠 PC에서만 만들거나 "
+                   "비밀번호를 다시 정할 수 있어요")
+
+
+def is_server_owner(username):
+    """서버를 끄고 다시 켤 수 있는 계정인지 (SERVER_OWNERS)."""
+    return bool(username) and username in SERVER_OWNERS
+
+
+def is_protected(username):
+    """이 PC에서만 가입·비밀번호 재설정을 받는 계정인지 (관리자·서버장)."""
+    return users.is_admin(username) or is_server_owner(username)
 
 
 def from_this_pc():
@@ -79,13 +89,28 @@ def on_save_error(err):
 CARD_KEYS = {c["key"] for c in MENU_CARDS}
 
 
+def session_user():
+    """지금 로그인한 아이디. 아니면 None (그때는 세션도 비운다).
+
+    관리자·서버장은 관리 PIN 까지 거쳐 로그인한 세션만 인정한다. PIN 이 생기기
+    전에 로그인해 둔 세션(30일 유지 등)은 여기서 끊겨 다시 로그인하게 된다.
+    """
+    user = session.get("user")
+    if not user or not users.exists(user):
+        session.clear()
+        return None
+    if is_protected(user) and not session.get("secure"):
+        session.clear()
+        return None
+    return user
+
+
 def login_required(view):
     """로그인한 사람만 쓸 수 있는 API. 아이디를 첫 인자로 넘겨준다."""
     @functools.wraps(view)
     def wrapped(*args, **kwargs):
-        user = session.get("user")
-        if not user or not users.exists(user):
-            session.clear()
+        user = session_user()
+        if not user:
             return jsonify({"error": "로그인이 필요합니다"}), 401
         answer = view(user, *args, **kwargs)
         users.touch(user)
@@ -94,15 +119,27 @@ def login_required(view):
 
 
 def admin_required(view):
-    """관리자만 쓸 수 있는 API. ADMIN_USERS 에 적힌 아이디만 통과합니다."""
+    """관리자만 쓸 수 있는 API. 서버장이 관리자로 정한 계정만 통과합니다."""
     @functools.wraps(view)
     def wrapped(*args, **kwargs):
-        user = session.get("user")
-        if not user or not users.exists(user):
-            session.clear()
+        user = session_user()
+        if not user:
             return jsonify({"error": "로그인이 필요합니다"}), 401
-        if user not in ADMIN_USERS:
+        if not users.is_admin(user):
             return jsonify({"error": "관리자만 볼 수 있습니다"}), 403
+        return view(user, *args, **kwargs)
+    return wrapped
+
+
+def owner_required(view):
+    """서버장만 쓸 수 있는 API. SERVER_OWNERS 에 적힌 아이디만 통과합니다."""
+    @functools.wraps(view)
+    def wrapped(*args, **kwargs):
+        user = session_user()
+        if not user:
+            return jsonify({"error": "로그인이 필요합니다"}), 401
+        if not is_server_owner(user):
+            return jsonify({"error": "서버장만 할 수 있습니다"}), 403
         return view(user, *args, **kwargs)
     return wrapped
 

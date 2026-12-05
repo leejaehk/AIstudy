@@ -34,6 +34,7 @@ from aistudy.stores import *  # noqa: F401,F403
 from aistudy.api.account import *  # noqa: F401,F403
 from aistudy.api.billing import *  # noqa: F401,F403
 from aistudy.api.admin import *  # noqa: F401,F403
+from aistudy.api.owner import *  # noqa: F401,F403
 from aistudy.api.subjects import *  # noqa: F401,F403
 from aistudy.limits import *  # noqa: F401,F403
 from aistudy.api.usage import *  # noqa: F401,F403
@@ -46,6 +47,10 @@ from aistudy.backup import *  # noqa: F401,F403
 from aistudy.api.system import *  # noqa: F401,F403
 
 if __name__ == "__main__":
+    # '서버 다시 켜기'로 켜졌으면, 예전 서버가 5000번 자리를 비울 때까지 기다린다
+    import time
+    time.sleep(float(os.environ.get("AISTUDY_START_WAIT") or 0))
+
     # 5000번이 이미 쓰이고 있으면 AISTUDY_PORT 로 바꿀 수 있습니다.
     port = int(os.environ.get("AISTUDY_PORT", 5000))
     ip = lan_ip()

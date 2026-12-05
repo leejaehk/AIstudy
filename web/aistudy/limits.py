@@ -4,7 +4,6 @@
 import datetime
 
 from aistudy.config import (
-    ADMIN_USERS,
     ASK_DAILY_LIMIT,
     GUEST_SOLVE_LIMIT,
     MAKE_DAILY_LIMIT,
@@ -49,7 +48,7 @@ def usage_payload(user):
         "counts": counts,
         "unlimited": free,
         "member": free,
-        "admin": user in ADMIN_USERS,
+        "admin": users.is_admin(user),
         "member_until": state["until"],
         "member_left": state["left"],
         "ask_limit": None if free else ASK_DAILY_LIMIT,

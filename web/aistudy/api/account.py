@@ -6,7 +6,6 @@ import time
 from flask import jsonify, request, session
 
 from aistudy.config import (
-    ADMIN_USERS,
     ASKS_PATH,
     DARK_MODES,
     DEFAULT_DARK,
@@ -21,7 +20,16 @@ from aistudy.config import (
     USAGE_PATH,
 )
 from aistudy.data.accounts import school_label
-from aistudy.server import ADMIN_ONLY_HERE, app, from_this_pc, login_required
+from aistudy.mailer import alert_login_failures
+from aistudy.server import (
+    ADMIN_ONLY_HERE,
+    app,
+    from_this_pc,
+    is_protected,
+    is_server_owner,
+    login_required,
+    session_user,
+)
 from aistudy.storage import load_json, save_json
 from aistudy.stores import payments, subjects, users
 
@@ -29,8 +37,18 @@ from aistudy.stores import payments, subjects, users
 # --- 계정 API ---------------------------------------------------------------
 
 def start_session(username, remember):
+    """로그인 상태로 만든다. 비밀번호(관리자·서버장은 PIN 까지)를 확인한 뒤에만
+    부른다."""
     session.clear()
     session["user"] = username
+    # 관리자·서버장으로 확인을 다 거쳤다는 표시 (session_user 가 본다). 일반
+    # 계정으로 로그인해 둔 사람이 나중에 관리자가 되면, 이 표시가 없어서 한 번
+    # 로그아웃되고 관리 PIN 으로 다시 들어와야 한다.
+    session["secure"] = is_protected(username)
+    # 관리자·서버장이 서버 PC가 아닌 곳(폰 등)에서 들어오면 '로그인 유지'를
+    # 하지 않는다. 브라우저를 닫으면 로그아웃되어, 폰을 잃어버려도 안전하다.
+    if is_protected(username) and not from_this_pc():
+        remember = False
     session.permanent = bool(remember)   # 켜면 REMEMBER_DAYS 동안 유지
 
 
@@ -46,7 +64,11 @@ def account_payload(user):
         "level": (row or {}).get("level"),
         "grade": (row or {}).get("grade"),
         "school": school_label(row),
-        "admin": bool(user) and user in ADMIN_USERS,
+        "admin": bool(user) and users.is_admin(user),
+        "owner": is_server_owner(user),   # 서버 끄기·다시 켜기 버튼
+        "protected": bool(user) and is_protected(user),   # 관리 PIN 이 필요한 계정
+        "has_pin": bool(user) and users.has_pin(user),
+        "on_server_pc": from_this_pc(),   # 관리 PIN 은 서버 PC에서만 정한다
         "member": bool(user) and users.is_member(user),
         "theme": (row or {}).get("theme") or DEFAULT_THEME,
         "themes": THEMES,
@@ -61,11 +83,7 @@ def account_payload(user):
 
 @app.get("/api/me")
 def get_me():
-    user = session.get("user")
-    if user and not users.get(user):
-        session.clear()
-        user = None
-    return jsonify(account_payload(user))
+    return jsonify(account_payload(session_user()))
 
 
 @app.patch("/api/me")
@@ -131,7 +149,7 @@ def delete_me(user):
     body = request.get_json(silent=True) or {}
     if not users.check(user, body.get("password")):
         return jsonify({"error": "비밀번호가 맞지 않아요"}), 400
-    if user in ADMIN_USERS:
+    if users.is_admin(user):
         return jsonify({"error": "관리자 계정은 여기서 지울 수 없습니다"}), 400
     users.remove(user)
     purge_user(user)
@@ -170,7 +188,7 @@ def post_signup():
     password = body.get("password") or ""
     if password != (body.get("password2") or password):
         return jsonify({"error": "비밀번호가 서로 다릅니다"}), 400
-    if users.is_admin(username) and not from_this_pc():
+    if is_protected(username) and not from_this_pc():
         return jsonify({"error": ADMIN_ONLY_HERE}), 403
     first = users.count() == 0
     try:
@@ -185,14 +203,113 @@ def post_signup():
     return jsonify(account_payload(username)), 201
 
 
+# 비밀번호를 바꿔 가며 찍어 보는 것을 막는다 {열쇠: (실패횟수, 풀리는 시각)}
+#   일반 계정        — 5번 틀리면 5분 잠금
+#   관리자·서버장    — 3번 틀리면 30분 잠금 (비밀번호와 관리 PIN 틀린 것을 함께 센다)
+# 관리자·서버장은 서버 PC에서 틀린 것과 다른 기기에서 틀린 것을 따로 센다.
+# 같은 와이파이의 누군가가 일부러 틀려서 잠가도, 서버 PC에서는 들어갈 수 있게.
+LOGIN_MAX_TRIES = 5
+LOGIN_LOCK_SECONDS = 300
+STRICT_MAX_TRIES = 3
+STRICT_LOCK_SECONDS = 1800
+_login_fails = {}
+
+
+def login_rule(username):
+    """(잠금 열쇠, 최대 횟수, 잠금 초)."""
+    if is_protected(username):
+        place = "pc" if from_this_pc() else "away"
+        return f"{username}@{place}", STRICT_MAX_TRIES, STRICT_LOCK_SECONDS
+    return username, LOGIN_MAX_TRIES, LOGIN_LOCK_SECONDS
+
+
+def login_failed(username, key, tries, max_tries, lock_seconds, what):
+    """틀린 횟수를 올리고 알맞은 답을 돌려준다.
+
+    서버장·관리자 계정을 서버 PC가 아닌 기기(폰 등)에서 잠길 만큼 틀리면
+    보안 알림 메일을 보낸다. 잠긴 동안에는 더 틀릴 수 없으므로 메일은
+    잠금 한 번에 한 통이다.
+    """
+    tries += 1
+    _login_fails[key] = (tries, time.monotonic() + lock_seconds)
+    if tries == max_tries and is_protected(username) and not from_this_pc():
+        alert_login_failures(
+            username,
+            role="서버장" if is_server_owner(username) else "관리자",
+            tries=tries,
+            lock_minutes=lock_seconds // 60,
+            address=request.remote_addr,
+            device=request.headers.get("User-Agent", "")[:200])
+    if tries >= max_tries:
+        return jsonify({"error": f"{max_tries}번 틀려서 {lock_seconds // 60}분 "
+                                 f"동안 로그인할 수 없습니다"}), 429
+    return jsonify({"error": f"{what} 맞지 않습니다 "
+                             f"({tries}/{max_tries})"}), 401
+
+
 @app.post("/api/login")
 def post_login():
     body = request.get_json(silent=True) or {}
     username = (body.get("username") or "").strip()
+    key, max_tries, lock_seconds = login_rule(username)
+
+    tries, until = _login_fails.get(key, (0, 0))
+    left = int(until - time.monotonic())
+    if tries >= max_tries and left > 0:
+        return jsonify({"error": f"여러 번 틀렸습니다. {(left + 59) // 60}분 "
+                                 f"뒤에 다시 시도해 주세요"}), 429
+    if left <= 0:                    # 마지막으로 틀린 지 잠금 시간이 지났으면 다시 센다
+        tries = 0
+
     if not users.check(username, body.get("password")):
-        return jsonify({"error": "아이디 또는 비밀번호가 맞지 않습니다"}), 401
+        return login_failed(username, key, tries, max_tries,
+                            lock_seconds, "아이디 또는 비밀번호가")
+
+    # 관리자·서버장은 관리 PIN 까지 맞혀야 한다
+    if is_protected(username):
+        if not users.has_pin(username):
+            if not from_this_pc():
+                return jsonify({"error": "관리 PIN을 아직 정하지 않았어요. "
+                                         "서버 PC에서 로그인해 계정 설정에서 "
+                                         "먼저 정해 주세요"}), 403
+            # 서버 PC에서는 들어가게 하고, 계정 설정에서 PIN 을 정하게 한다
+        else:
+            pin = str(body.get("pin") or "").strip()
+            if not pin:
+                # 비밀번호는 맞았다. 화면이 PIN 칸을 띄운다 (틀린 것으로 세지 않음)
+                return jsonify({"error": "관리 PIN을 입력해 주세요",
+                                "need_pin": True}), 401
+            if not users.check_pin(username, pin):
+                return login_failed(username, key, tries, max_tries,
+                                    lock_seconds, "관리 PIN이")
+
+    _login_fails.pop(key, None)
     start_session(username, body.get("remember"))
     return jsonify(account_payload(username))
+
+
+@app.put("/api/pin")
+@login_required
+def put_pin(user):
+    """관리 PIN 정하기·바꾸기. 관리자·서버장만, 서버 PC에서만 됩니다.
+
+    폰에서 바꿀 수 있으면, 폰을 잠깐 빼앗긴 사이에 PIN 까지 바뀔 수 있다.
+    """
+    if not is_protected(user):
+        return jsonify({"error": "관리자·서버장만 정할 수 있어요"}), 403
+    if not from_this_pc():
+        return jsonify({"error": "관리 PIN은 서버 PC에서만 정할 수 있어요"}), 403
+    body = request.get_json(silent=True) or {}
+    if not users.check(user, body.get("password")):
+        return jsonify({"error": "비밀번호가 맞지 않아요"}), 400
+    pin = str(body.get("pin") or "").strip()
+    if pin != str(body.get("pin2") or "").strip():
+        return jsonify({"error": "PIN이 서로 다릅니다"}), 400
+    try:
+        users.set_pin(user, pin)
+    except ValueError as err:
+        return jsonify({"error": str(err)}), 400
+    return jsonify(account_payload(user))
 
 
 @app.post("/api/logout")
@@ -225,7 +342,7 @@ def post_reset_password():
     username = (body.get("username") or "").strip()
     password = body.get("password") or ""
 
-    if users.is_admin(username) and not from_this_pc():
+    if is_protected(username) and not from_this_pc():
         return jsonify({"error": ADMIN_ONLY_HERE}), 403
 
     left = reset_locked_for(username)

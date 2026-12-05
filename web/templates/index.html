@@ -144,6 +144,12 @@
         <input id="li-pw" type="password" required
                autocomplete="current-password">
       </label>
+      <!-- 관리자·서버장만: 비밀번호가 맞으면 나타난다 -->
+      <label class="field" id="li-pin-box" hidden>
+        <span>관리 PIN</span>
+        <input id="li-pin" type="password" inputmode="numeric" maxlength="8"
+               autocomplete="off" placeholder="숫자 6~8자리">
+      </label>
 
       <label class="keep">
         <input id="li-keep" type="checkbox" checked>
@@ -302,6 +308,8 @@
       <span class="dot">·</span>
       <button type="button" class="link-btn" id="quit">앱 닫기</button>
       <span class="dot" id="shutdown-dot" hidden>·</span>
+      <span class="dot" id="restart-dot" hidden>·</span>
+      <button type="button" class="link-btn" id="restart" hidden>서버 다시 켜기</button>
       <button type="button" class="link-btn danger" id="shutdown" hidden>서버 끄기</button>
     </div>
   </section>
@@ -360,6 +368,83 @@
         <button class="btn-auth" type="submit">바꾸기</button>
         <p class="auth-msg" id="pw-msg" hidden></p>
       </form>
+
+      <!-- 관리자·서버장만 보인다. 정하고 바꾸는 것은 서버 PC에서만 -->
+      <div id="pin-section" hidden>
+        <h3 class="section-label">관리 PIN</h3>
+        <form class="card auth-card" id="pin-form">
+          <p class="danger-note" id="pin-note"></p>
+          <div id="pin-fields">
+            <label class="field">
+              <span>비밀번호</span>
+              <input id="pin-pw" type="password" required
+                     autocomplete="current-password">
+            </label>
+            <label class="field">
+              <span>새 관리 PIN</span>
+              <input id="pin-new" type="password" inputmode="numeric" required
+                     maxlength="8" autocomplete="off" placeholder="숫자 6~8자리">
+            </label>
+            <label class="field">
+              <span>새 관리 PIN 확인</span>
+              <input id="pin-new2" type="password" inputmode="numeric" required
+                     maxlength="8" autocomplete="off" placeholder="한 번 더">
+            </label>
+            <button class="btn-auth" type="submit">PIN 정하기</button>
+          </div>
+          <p class="auth-msg" id="pin-msg" hidden></p>
+        </form>
+      </div>
+
+      <!-- 서버장만 보인다. 관리자는 서버장만 정한다 -->
+      <div id="owner-section" hidden>
+        <h3 class="section-label">관리자 정하기</h3>
+        <div class="card owner-card">
+          <p class="danger-note">
+            서버장만 보이는 곳입니다. 관리자는 계정 관리 화면을 쓰고 한도 없이
+            쓸 수 있어요. 새 관리자는 서버 PC에서 관리 PIN을 정해야 폰에서
+            로그인할 수 있습니다.
+          </p>
+          <ul class="owner-list" id="owner-list"></ul>
+          <p class="auth-msg" id="owner-msg" hidden></p>
+        </div>
+
+        <h3 class="section-label">보안 알림 메일</h3>
+        <form class="card auth-card" id="mail-form">
+          <p class="danger-note" id="mail-note"></p>
+          <div id="mail-fields">
+            <label class="field">
+              <span>알림 받을 이메일</span>
+              <input id="mail-to" type="email" required autocomplete="off"
+                     placeholder="알림을 받을 주소">
+            </label>
+            <label class="field">
+              <span>보내는 메일 주소</span>
+              <input id="mail-user" type="email" required autocomplete="off"
+                     placeholder="예: 보내기용 Gmail 주소">
+            </label>
+            <label class="field">
+              <span>보내는 메일의 앱 비밀번호</span>
+              <input id="mail-pw" type="password" autocomplete="new-password"
+                     placeholder="Gmail 앱 비밀번호 16자리">
+            </label>
+            <details class="mail-more">
+              <summary>메일 서버 (Gmail이 아니면 바꾸세요)</summary>
+              <label class="field">
+                <span>메일 서버</span>
+                <input id="mail-host" type="text" autocomplete="off">
+              </label>
+              <label class="field">
+                <span>포트</span>
+                <input id="mail-port" type="number" min="1" max="65535">
+              </label>
+            </details>
+            <button class="btn-auth" type="submit">저장</button>
+            <button class="btn-sub" type="button" id="mail-test">시험 메일 보내기</button>
+          </div>
+          <p class="auth-msg" id="mail-msg" hidden></p>
+        </form>
+      </div>
 
       <h3 class="section-label">계정 지우기</h3>
       <div class="card danger-card" id="danger-card">

@@ -39,7 +39,11 @@ async function api(path, method = 'GET', body) {
     me = { user: null, has_users: true };
     go('login');
   }
-  if (!res.ok) throw new Error(data.error || '문제가 생겼어요');
+  if (!res.ok) {
+    const err = new Error(data.error || '문제가 생겼어요');
+    err.data = data;             // need_pin 처럼 서버가 덧붙인 것을 볼 수 있게
+    throw err;
+  }
   return data;
 }
 
@@ -116,8 +120,11 @@ function render() {
     renderTierChip();
     renderBillEntry();
     $('#admin-entry').hidden = !me.admin;
-    $('#shutdown').hidden = !me.admin;
-    $('#shutdown-dot').hidden = !me.admin;
+    // 서버 끄기·다시 켜기는 서버장(SERVER_OWNERS)만 보인다
+    $('#shutdown').hidden = !me.owner;
+    $('#shutdown-dot').hidden = !me.owner;
+    $('#restart').hidden = !me.owner;
+    $('#restart-dot').hidden = !me.owner;
     loadUsage();
   }
 }
@@ -225,13 +232,43 @@ $('#signup-form').addEventListener('submit', (e) => {
   }, $('#su-msg'), e.target.querySelector('.btn-auth'));
 });
 
-$('#login-form').addEventListener('submit', (e) => {
+/* 관리자·서버장은 비밀번호가 맞으면 서버가 need_pin 을 보낸다.
+   그때 관리 PIN 칸을 띄우고, 다음 로그인에 PIN 을 함께 보낸다. */
+function hidePinBox() {
+  $('#li-pin-box').hidden = true;
+  $('#li-pin').value = '';
+}
+$('#li-id').addEventListener('input', hidePinBox);   // 다른 아이디면 PIN 칸을 치운다
+
+$('#login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  submitAuth('/api/login', {
+  const button = e.target.querySelector('.btn-auth');
+  const msgBox = $('#li-msg');
+  const body = {
     username: $('#li-id').value.trim(),
     password: $('#li-pw').value,
     remember: $('#li-keep').checked,
-  }, $('#li-msg'), e.target.querySelector('.btn-auth'));
+  };
+  if (!$('#li-pin-box').hidden) body.pin = $('#li-pin').value.trim();
+
+  button.disabled = true;
+  authError(msgBox, '');
+  try {
+    me = await api('/api/login', 'POST', body);
+    me.has_users = true;
+    hidePinBox();
+    applyTheme(me.theme);
+    applyDark(me.dark);
+    go('home');
+  } catch (err) {
+    if (err.data && err.data.need_pin) {
+      $('#li-pin-box').hidden = false;
+      $('#li-pin').focus();
+    }
+    authError(msgBox, err.message);
+  } finally {
+    button.disabled = false;
+  }
 });
 
 $('#find-id-form').addEventListener('submit', async (e) => {
@@ -302,16 +339,57 @@ $('#quit').addEventListener('click', () => {
   window.close();
 });
 
-/* 관리자만 보인다. 서버가 꺼지면 모든 사람의 접속이 끊긴다. */
+/* 서버장만 보인다. 서버를 껐다가 새로 켠다. 잠깐 끊겼다가 다시 이어진다. */
+$('#restart').addEventListener('click', async () => {
+  const msg = '서버를 다시 켤까요?\n\n'
+    + '몇 초 동안 모든 사람의 접속이 끊겼다가 다시 이어집니다.\n'
+    + '계획과 기록은 그대로 남습니다.';
+  if (!window.confirm(msg)) return;
+
+  try {
+    const res = await fetch('/api/restart', { method: 'POST' });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      window.alert(data.error || '서버를 다시 켜지 못했습니다');
+      return;
+    }
+  } catch (err) {
+    // 서버가 답을 보낸 뒤 꺼지므로, 응답이 끊겨도 정상이다
+  }
+  showBye('서버를 다시 켜는 중입니다', '잠시만 기다려 주세요…');
+
+  // 새 서버가 켜질 때까지 1초마다 물어보고, 켜지면 화면을 새로 연다
+  const started = Date.now();
+  const wait = setInterval(async () => {
+    try {
+      const res = await fetch('/api/ping', { cache: 'no-store' });
+      if (res.ok && Date.now() - started > 2500) {
+        clearInterval(wait);
+        location.reload();
+      }
+    } catch (err) {
+      // 아직 켜지는 중
+    }
+    if (Date.now() - started > 30000) {
+      clearInterval(wait);
+      $('#bye-text').textContent = '서버가 다시 켜지지 않았습니다. '
+        + '서버 PC에서 웹앱 실행.bat 을 실행해 주세요.';
+    }
+  }, 1000);
+});
+
+/* 서버장만 보인다. 서버가 꺼지면 모든 사람의 접속이 끊긴다. */
 $('#shutdown').addEventListener('click', async () => {
   const msg = '서버를 끌까요?\n\n'
-    + '모든 사람의 접속이 끊깁니다.\n계획과 기록은 그대로 남습니다.';
+    + '모든 사람의 접속이 끊깁니다.\n계획과 기록은 그대로 남습니다.\n'
+    + '다시 켜려면 서버 PC에서 웹앱 실행.bat 을 실행해야 합니다.';
   if (!window.confirm(msg)) return;
 
   try {
     const res = await fetch('/api/shutdown', { method: 'POST' });
     if (!res.ok) {
-      window.alert('서버를 끄지 못했습니다');
+      const data = await res.json().catch(() => ({}));
+      window.alert(data.error || '서버를 끄지 못했습니다');
       return;
     }
   } catch (err) {
@@ -2085,7 +2163,197 @@ function openAccount() {
     ? '관리자 계정은 여기서 지울 수 없습니다.'
     : '문제 · 오답 · 계획 · 기록이 모두 함께 지워집니다.';
   $('#del-open').hidden = !!me.admin;
+  renderPinSection();
+  loadOwnerSection();
 }
+
+/* 관리자 정하기 — 서버장만 보인다. 관리자는 서버장만 정할 수 있다. */
+async function loadOwnerSection() {
+  $('#owner-section').hidden = !me.owner;
+  if (!me.owner) return;
+  showMsg($('#owner-msg'), '');
+  try {
+    renderOwnerList(await api('/api/owner/accounts'));
+  } catch (err) {
+    showMsg($('#owner-msg'), err.message);
+  }
+  loadMailSettings();
+}
+
+/* 보안 알림 메일 — 서버장·관리자 계정 로그인을 폰 등에서 3번 틀리면 알린다.
+   메일 비밀번호가 들어가므로 정하는 것은 서버 PC에서만. */
+async function loadMailSettings() {
+  showMsg($('#mail-msg'), '');
+  $('#mail-pw').value = '';
+  $('#mail-fields').hidden = !me.on_server_pc;
+  try {
+    const m = await api('/api/owner/mail');
+    $('#mail-to').value = m.to;
+    $('#mail-user').value = m.smtp_user;
+    $('#mail-host').value = m.smtp_host;
+    $('#mail-port').value = m.smtp_port;
+    $('#mail-pw').placeholder = m.has_password
+      ? '저장되어 있어요 (바꿀 때만 적으세요)' : 'Gmail 앱 비밀번호 16자리';
+    let note = m.ready
+      ? `✅ 알림이 ${m.to} 로 갑니다.`
+      : '⚠️ 아직 설정하지 않았어요. 설정 전에는 알림 메일이 가지 않습니다.';
+    note += ' 서버장·관리자 계정 로그인을 서버 PC가 아닌 기기에서 3번 틀리면 알려요.';
+    if (!me.on_server_pc) note += ' 설정은 서버 PC에서만 바꿀 수 있어요.';
+    $('#mail-note').textContent = note;
+  } catch (err) {
+    showMsg($('#mail-msg'), err.message);
+  }
+}
+
+on('#mail-form', 'submit', async (e) => {
+  e.preventDefault();
+  const btn = e.target.querySelector('button[type="submit"]');
+  btn.disabled = true;
+  try {
+    await api('/api/owner/mail', 'PUT', {
+      to: $('#mail-to').value.trim(),
+      smtp_user: $('#mail-user').value.trim(),
+      smtp_password: $('#mail-pw').value,
+      smtp_host: $('#mail-host').value.trim(),
+      smtp_port: $('#mail-port').value,
+    });
+    await loadMailSettings();
+    showMsg($('#mail-msg'), '저장했어요. 시험 메일을 보내 확인해 보세요');
+  } catch (err) {
+    showMsg($('#mail-msg'), err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+on('#mail-test', 'click', async () => {
+  const btn = $('#mail-test');
+  btn.disabled = true;
+  showMsg($('#mail-msg'), '보내는 중이에요…');
+  try {
+    await api('/api/owner/mail/test', 'POST');
+    showMsg($('#mail-msg'), '시험 메일을 보냈어요. 메일함을 확인해 보세요');
+  } catch (err) {
+    showMsg($('#mail-msg'), err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+function renderOwnerList(data) {
+  const list = $('#owner-list');
+  list.textContent = '';
+  data.users.forEach((p) => {
+    const li = make('li', 'owner-row');
+    const who = make('div', 'owner-who');
+    const name = document.createElement('strong');
+    name.textContent = p.name;
+    const sub = document.createElement('small');
+    const tags = [`@${p.user}`];
+    if (p.school) tags.push(p.school);
+    if (p.owner) tags.push('서버장');
+    if (p.admin) tags.push(p.has_pin ? '관리자 · PIN 있음' : '관리자 · PIN 아직 없음');
+    sub.textContent = tags.join(' · ');
+    who.append(name, sub);
+    li.appendChild(who);
+
+    const tools = make('div', 'owner-tools');
+    const toggle = make('button', 'btn-sub');
+    toggle.type = 'button';
+    toggle.textContent = p.admin ? '관리자 풀기' : '관리자로 정하기';
+    toggle.addEventListener('click', () => setAdmin(p, !p.admin));
+    tools.appendChild(toggle);
+
+    // 관리자가 PIN 을 잊었을 때. 서버장의 PIN 은 서버 PC의 관리PIN초기화.py 로.
+    if (p.admin && p.has_pin && !p.owner) {
+      const clear = make('button', 'btn-sub');
+      clear.type = 'button';
+      clear.textContent = 'PIN 지우기';
+      clear.addEventListener('click', () => clearPin(p));
+      tools.appendChild(clear);
+    }
+    li.appendChild(tools);
+    list.appendChild(li);
+  });
+}
+
+async function setAdmin(p, on) {
+  const msg = on
+    ? `${p.name}(@${p.user})을(를) 관리자로 정할까요?\n\n`
+      + '모든 계정을 보고 회원 기간을 바꿀 수 있게 됩니다.\n'
+      + '서버 PC에서 관리 PIN을 정해야 폰에서 로그인할 수 있어요.'
+    : `${p.name}(@${p.user})의 관리자를 풀까요?`;
+  if (!window.confirm(msg)) return;
+  try {
+    renderOwnerList(await api(`/api/owner/accounts/${encodeURIComponent(p.user)}/admin`,
+                              'POST', { admin: on }));
+    showMsg($('#owner-msg'), on ? '관리자로 정했어요' : '관리자를 풀었어요');
+    if (p.user === me.user) {        // 나 자신이면 홈의 계정 관리 버튼도 바뀐다
+      me = await api('/api/me');
+      me.has_users = true;
+    }
+  } catch (err) {
+    showMsg($('#owner-msg'), err.message);
+  }
+}
+
+async function clearPin(p) {
+  const msg = `${p.name}(@${p.user})의 관리 PIN을 지울까요?\n\n`
+    + '지운 뒤에는 서버 PC에서 비밀번호만으로 로그인해 새 PIN을 정해야 합니다.';
+  if (!window.confirm(msg)) return;
+  try {
+    renderOwnerList(await api(
+      `/api/owner/accounts/${encodeURIComponent(p.user)}/clear-pin`, 'POST'));
+    showMsg($('#owner-msg'), 'PIN을 지웠어요');
+  } catch (err) {
+    showMsg($('#owner-msg'), err.message);
+  }
+}
+
+/* 관리 PIN — 관리자·서버장만 보인다. 정하고 바꾸는 것은 서버 PC에서만. */
+function renderPinSection() {
+  $('#pin-section').hidden = !me.protected;
+  if (!me.protected) return;
+  $('#pin-form').reset();
+  showMsg($('#pin-msg'), '');
+  $('#pin-fields').hidden = !me.on_server_pc;
+  let note;
+  if (!me.has_pin) {
+    note = me.on_server_pc
+      ? '⚠️ 관리 PIN을 아직 정하지 않았어요. 정하기 전에는 폰 등 다른 기기에서 '
+        + '이 계정으로 로그인할 수 없습니다.'
+      : '관리 PIN은 서버 PC에서만 정할 수 있어요.';
+  } else {
+    note = me.on_server_pc
+      ? '로그인할 때 비밀번호 다음에 입력하는 두 번째 비밀번호입니다. '
+        + '바꾸려면 아래에 새로 정하세요.'
+      : '관리 PIN이 정해져 있어요. 바꾸려면 서버 PC에서 해 주세요.';
+  }
+  $('#pin-note').textContent = note;
+  $('#pin-form').querySelector('.btn-auth').textContent =
+    me.has_pin ? 'PIN 바꾸기' : 'PIN 정하기';
+}
+
+on('#pin-form', 'submit', async (e) => {
+  e.preventDefault();
+  const btn = e.target.querySelector('button[type="submit"]');
+  btn.disabled = true;
+  try {
+    const had = me.has_pin;
+    me = await api('/api/pin', 'PUT', {
+      password: $('#pin-pw').value,
+      pin: $('#pin-new').value.trim(),
+      pin2: $('#pin-new2').value.trim(),
+    });
+    me.has_users = true;
+    renderPinSection();
+    showMsg($('#pin-msg'), had ? '관리 PIN을 바꿨어요' : '관리 PIN을 정했어요');
+  } catch (err) {
+    showMsg($('#pin-msg'), err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 on('#pw-form', 'submit', async (e) => {
   e.preventDefault();

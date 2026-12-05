@@ -2,13 +2,15 @@
 """살아있음 알리기·서버 끄기·자동 종료·내부 IP"""
 
 import os
+import subprocess
+import sys
 import threading
 import time
 
 from flask import jsonify
 
-from aistudy.config import AUTO_STOP_SECONDS
-from aistudy.server import admin_required, app
+from aistudy.config import AUTO_STOP_SECONDS, BASE_DIR
+from aistudy.server import app, owner_required
 
 
 # --- 아무도 안 보고 있으면 서버를 끈다 ---------------------------------------
@@ -28,10 +30,41 @@ def get_ping():
 
 
 @app.post("/api/shutdown")
-@admin_required
+@owner_required
 def post_shutdown(user):
-    """'서버 끄기' 버튼. 답을 먼저 보낸 뒤 잠시 있다가 서버를 끈다."""
-    print("\n  서버 끄기 버튼으로 서버를 종료합니다.")
+    """'서버 끄기' 버튼 (서버장만). 답을 먼저 보낸 뒤 잠시 있다가 서버를 끈다."""
+    print(f"\n  Server stopped by {user}.", flush=True)
+    threading.Timer(0.5, lambda: os._exit(0)).start()
+    return jsonify({"ok": True})
+
+
+def start_new_server():
+    """새 검은 창에서 서버를 하나 더 켠다.
+
+    새 서버는 AISTUDY_START_WAIT 초만큼 기다렸다가 켜지므로, 그 사이에 지금
+    서버가 꺼지면서 5000번 자리를 비워 준다. 브라우저는 새로 열지 않는다.
+    """
+    env = dict(os.environ, AISTUDY_NO_BROWSER="1", AISTUDY_START_WAIT="2")
+    # 새 창으로 띄운다. 같은 창을 쓰면 지금 창이 닫힐 때 함께 꺼진다.
+    flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+    subprocess.Popen([sys.executable, os.path.join(BASE_DIR, "app.py")],
+                     cwd=os.path.dirname(BASE_DIR), env=env,
+                     creationflags=flags)
+
+
+@app.post("/api/restart")
+@owner_required
+def post_restart(user):
+    """'서버 다시 켜기' 버튼 (서버장만). 새 서버를 띄운 뒤 지금 서버를 끈다.
+
+    서버가 완전히 꺼진 뒤에는 화면에서 켤 수 없다 (요청을 받을 서버가 없으니까).
+    그때는 서버 PC에서 '웹앱 실행.bat' 을 실행해야 한다.
+    """
+    try:
+        start_new_server()
+    except OSError as err:
+        return jsonify({"error": f"새 서버를 켜지 못했어요: {err}"}), 500
+    print(f"\n  Server restarting (by {user}).", flush=True)
     threading.Timer(0.5, lambda: os._exit(0)).start()
     return jsonify({"ok": True})
 

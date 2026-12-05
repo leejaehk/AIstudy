@@ -129,10 +129,14 @@ RENEW_BEFORE_DAYS = 3
 # 안 쓰는데 돈만 빠져나가지 않게 하려는 것. 다시 쓰기 시작하면 되살아납니다.
 IDLE_SKIP_DAYS = 14
 
-# 관리자 계정. 여기 적힌 아이디는 위 한도를 모두 무시하고,
-# 계정 정보는 accounts.json 의 "관리자" 칸에 저장됩니다.
-# 관리자를 늘리려면 이 줄에 아이디만 추가하면 됩니다.
-ADMIN_USERS = {"leejaehk1019"}
+# 관리자는 여기 적지 않습니다. 서버장이 앱의 '계정 설정 → 관리자 정하기'에서
+# 가입한 계정 중에 고릅니다 (accounts.json 의 "관리자" 칸에 저장됩니다).
+# 관리자는 한도를 모두 무시하고, 계정 관리 화면을 씁니다.
+
+# 서버장 계정. 여기 적힌 아이디만 서버를 끄거나 다시 켜고, 관리자를 정합니다.
+# 서버를 켠 PC에서 이 파일을 고쳐야만 바뀌므로, 앱 화면에서는 바꿀 수 없습니다.
+# 서버장을 늘리려면 이 줄에 아이디만 추가하면 됩니다.
+SERVER_OWNERS = {"leejaehk1019"}
 
 # 브라우저를 모두 닫고 이 시간(초)이 지나면 서버가 스스로 꺼집니다.
 # 0 으로 두면 자동으로 꺼지지 않습니다 (서버 끄기 버튼이나 Ctrl+C 로 종료).
@@ -163,6 +167,9 @@ SUBJECTS_PATH = os.path.join(DATA_DIR, "subjects.json")
 SECRET_PATH = os.path.join(DATA_DIR, "secret.key")
 PAYMENTS_PATH = os.path.join(DATA_DIR, "payments.json")   # 결제 기록
 STATS_PATH = os.path.join(DATA_DIR, "stats.json")         # 날짜별 공부 기록
+# 보안 알림 메일 설정 (받을 주소, 보내는 메일 계정). 메일 비밀번호가 들어
+# 있으므로 GitHub에 올리지 않고(.gitignore), 백업에도 넣지 않습니다.
+MAIL_PATH = os.path.join(DATA_DIR, "mail.json")
 
 # 자동 백업: 하루에 한 번, backup/2026-11-28/ 처럼 날짜별 폴더에 복사해 둔다.
 BACKUP_DIR = os.path.join(DATA_DIR, "backup")

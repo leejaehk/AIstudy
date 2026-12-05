@@ -9,7 +9,6 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from aistudy.config import (
     ACCOUNTS_PATH,
-    ADMIN_USERS,
     DARK_KEYS,
     DEFAULT_DARK,
     DEFAULT_THEME,
@@ -33,13 +32,17 @@ from aistudy.storage import load_json, save_json
 USERNAME_RE = re.compile(r"^[A-Za-z0-9가-힣._-]{2,20}$")
 PASSWORD_MIN = 6
 
+# 관리자·서버장의 두 번째 비밀번호(관리 PIN) — 숫자 6~8자리
+PIN_MIN, PIN_MAX = 6, 8
+PIN_RE = re.compile(rf"^\d{{{PIN_MIN},{PIN_MAX}}}$")
+
 
 class Users:
     """계정을 accounts.json 한 파일에 저장하고, 안을 등급별로 나눠 담습니다.
 
       {"관리자": {아이디: {...}}, "회원": {...}, "비회원": {...}}
 
-      관리자  — ADMIN_USERS 에 적힌 아이디
+      관리자  — 서버장이 고른 계정 (정보에 "admin": true)
       회원    — 회원 기간이 남아 있는 계정
       비회원  — 그 밖의 모든 계정 (기간이 지난 회원도 여기로 돌아옵니다)
 
@@ -51,13 +54,13 @@ class Users:
     def __init__(self, path=ACCOUNTS_PATH):
         self.path = path
 
-    @staticmethod
-    def is_admin(username):
-        return username in ADMIN_USERS
+    def is_admin(self, username):
+        """관리자인지. 서버장이 '관리자 정하기'에서 고른 계정입니다."""
+        return bool((self.get(username) or {}).get("admin"))
 
     def tier_of(self, username, row):
         """이 계정이 들어갈 칸 이름."""
-        if self.is_admin(username):
+        if (row or {}).get("admin"):
             return TIER_ADMIN
         return TIER_MEMBER if self.member_state(row)["active"] else TIER_GUEST
 
@@ -105,9 +108,11 @@ class Users:
         옮긴 아이디들을 돌려줍니다.
         """
         if not os.path.exists(self.path):
-            old = {}
-            for legacy in (LEGACY_USERS_PATH, LEGACY_ADMINS_PATH):
-                old.update(load_json(legacy, {}))
+            old = load_json(LEGACY_USERS_PATH, {})
+            for name, row in load_json(LEGACY_ADMINS_PATH, {}).items():
+                if isinstance(row, dict):
+                    row["admin"] = True      # 예전 admins.json 은 관리자 명단
+                old[name] = row
             if old:
                 self._save(old)
                 for legacy in (LEGACY_USERS_PATH, LEGACY_ADMINS_PATH):
@@ -118,6 +123,15 @@ class Users:
                 return list(old)
 
         raw = load_json(self.path, {})
+        # 예전에는 관리자를 config.py 에 적었다. 그때 "관리자" 칸에 있던 계정은
+        # 관리자 표시를 붙여 그대로 관리자로 둔다.
+        marked = False
+        for row in (raw.get(TIER_ADMIN) or {}).values():
+            if isinstance(row, dict) and "admin" not in row:
+                row["admin"] = True
+                marked = True
+        if marked:
+            save_json(self.path, raw)
         moved = [username
                  for tier, group in raw.items() if isinstance(group, dict)
                  for username, row in group.items()
@@ -312,6 +326,46 @@ class Users:
         data[username]["password_changed_at"] = \
             datetime.datetime.now().isoformat(timespec="seconds")
         self._save(data)
+
+    def set_admin(self, username, on):
+        """관리자로 정하거나 푼다 (서버장만 부른다)."""
+        data = self._load_for(username)
+        data[username]["admin"] = bool(on)
+        self._save(data)
+        return data[username]
+
+    # --- 관리 PIN (관리자·서버장의 두 번째 비밀번호) ---------------------------
+    # 비밀번호처럼 되돌릴 수 없게 암호화해서 넣습니다.
+
+    def has_pin(self, username):
+        return bool((self.get(username) or {}).get("pin"))
+
+    def check_pin(self, username, pin):
+        stored = (self.get(username) or {}).get("pin")
+        return bool(stored) and check_password_hash(stored, str(pin or ""))
+
+    def set_pin(self, username, pin):
+        pin = str(pin or "").strip()
+        if not PIN_RE.match(pin):
+            raise ValueError(f"관리 PIN은 숫자 {PIN_MIN}~{PIN_MAX}자리로 "
+                             f"정해 주세요")
+        data = self._load_for(username)
+        data[username]["pin"] = generate_password_hash(pin)
+        data[username]["pin_changed_at"] = \
+            datetime.datetime.now().isoformat(timespec="seconds")
+        self._save(data)
+
+    def clear_pin(self, username):
+        """관리 PIN 을 지운다 (잊어버렸을 때). 그 뒤에는 서버 PC에서 비밀번호만으로
+        로그인해 새 PIN 을 정한다. 지웠으면 True."""
+        data = self._load_for(username)
+        if not data[username].get("pin"):
+            return False
+        data[username].pop("pin", None)
+        data[username]["pin_changed_at"] = \
+            datetime.datetime.now().isoformat(timespec="seconds")
+        self._save(data)
+        return True
 
 
 def valid_school(level, grade):

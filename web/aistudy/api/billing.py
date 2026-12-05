@@ -6,7 +6,6 @@ import datetime
 from flask import jsonify, request
 
 from aistudy.config import (
-    ADMIN_USERS,
     IDLE_SKIP_DAYS,
     PAYMENT_PROVIDER,
     PLANS,
@@ -117,7 +116,7 @@ def billing_payload(user):
         "plans": PLANS,
         "provider": PAYMENT_PROVIDER,
         "member": users.is_member(user),
-        "admin": user in ADMIN_USERS,
+        "admin": users.is_admin(user),
         "member_until": state["until"],
         "member_left": state["left"],
         "expired": state["expired"],

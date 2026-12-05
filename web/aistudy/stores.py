@@ -15,7 +15,7 @@ from aistudy.storage import SaveError
 
 users = Users()
 try:
-    users.sort_out()   # ADMIN_USERS 가 바뀌었으면 계정 파일을 정리한다
+    users.sort_out()   # 등급이 바뀐 계정을 알맞은 칸으로 옮긴다
 except SaveError:
     pass               # 이유는 이미 검은 창에 남겼다. 다음에 켤 때 다시 한다
 usage = Usage()

@@ -19,6 +19,9 @@ web/payments.json
 web/stats.json
 web/secret.key
 
+# 보안 알림 메일 설정 — 메일 비밀번호가 들어 있음
+web/mail.json
+
 # 파이썬
 __pycache__/
 *.py[cod]
