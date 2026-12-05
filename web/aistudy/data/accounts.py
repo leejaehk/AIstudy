@@ -36,7 +36,22 @@ from aistudy.storage import load_json, save_json
 
 # 한글 이름·닉네임은 두 글자가 흔해서 최소 2자로 둡니다
 USERNAME_RE = re.compile(r"^[A-Za-z0-9가-힣._-]{2,20}$")
-PASSWORD_MIN = 6
+PASSWORD_MIN = 8
+PASSWORD_RULE = f"비밀번호는 {PASSWORD_MIN}자 이상, 영문과 숫자를 함께 넣어 지어 주세요"
+
+
+def valid_password(password):
+    """새 비밀번호 검사. 8자 이상, 영문과 숫자가 모두 들어가야 합니다.
+
+    임시 비밀번호(TEMP_PASSWORD)는 이 검사를 거치지 않습니다 — 잊었을 때
+    잠깐 쓰는 값이고, 로그인하면 이 규칙대로 새로 정해야 합니다.
+    """
+    password = password or ""
+    if (len(password) < PASSWORD_MIN
+            or not re.search(r"[A-Za-z]", password)
+            or not re.search(r"[0-9]", password)):
+        raise ValueError(PASSWORD_RULE)
+    return password
 
 # 관리자·서버장의 두 번째 비밀번호(관리 PIN) — 숫자 6~8자리
 PIN_MIN, PIN_MAX = 6, 8
@@ -181,8 +196,7 @@ class Users:
             raise ValueError("아이디는 2~20자의 한글·영문·숫자로 지어 주세요")
         if not (name or "").strip():
             raise ValueError("이름을 입력해 주세요")
-        if len(password or "") < PASSWORD_MIN:
-            raise ValueError(f"비밀번호는 {PASSWORD_MIN}자 이상으로 지어 주세요")
+        valid_password(password)
         birth = valid_birth(birth)
         level, grade = valid_school(level, grade)
         if self.exists(username):
@@ -383,8 +397,7 @@ class Users:
                 if row.get("name") == name and row.get("birth") == birth]
 
     def set_password(self, username, password):
-        if len(password or "") < PASSWORD_MIN:
-            raise ValueError(f"비밀번호는 {PASSWORD_MIN}자 이상으로 지어 주세요")
+        valid_password(password)
         if password == TEMP_PASSWORD:
             raise ValueError("임시 비밀번호와 다른 비밀번호로 지어 주세요")
         data = self._load_for(username)
