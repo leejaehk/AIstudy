@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""서버장 API — 관리자 정하기·관리자의 관리 PIN 지우기·보안 알림 메일"""
+"""서버장 API — 관리자 정하기·관리자의 관리 PIN 되돌리기·보안 알림 메일"""
 
 from flask import jsonify, request
 
@@ -24,6 +24,7 @@ def owner_row(name, row):
         "admin": users.is_admin(name),     # 서버장은 언제나 관리자 역할도 한다
         "owner": is_server_owner(name),
         "has_pin": bool(row.get("pin")),
+        "pin_default": bool(row.get("pin")) and bool(row.get("pin_default")),
     }
 
 
@@ -64,19 +65,19 @@ def post_owner_admin(user, username):
 @app.post("/api/owner/accounts/<username>/clear-pin")
 @owner_required
 def post_owner_clear_pin(user, username):
-    """관리자가 관리 PIN 을 잊었을 때 서버장이 지워 준다.
+    """관리자가 관리 PIN 을 잊었을 때 서버장이 처음 PIN(123456)으로 돌려 준다.
 
-    지운 뒤에는 그 관리자가 서버 PC에서 비밀번호만으로 로그인해 새 PIN 을
-    정합니다. 서버장의 PIN 은 여기서 지울 수 없습니다 — 서버 PC에서
-    '관리PIN초기화.py' 로 지웁니다 (서버장끼리 서로 지우지 못하게).
+    그 뒤에는 그 관리자가 서버 PC에서 처음 PIN 으로 로그인해 새 PIN 을
+    정합니다. 서버장의 PIN 은 여기서 돌릴 수 없습니다 — 서버 PC에서
+    '관리PIN초기화.py' 로 돌립니다 (서버장끼리 서로 돌리지 못하게).
     """
     if not users.exists(username):
         return jsonify({"error": "없는 아이디입니다"}), 404
     if is_server_owner(username):
         return jsonify({"error": "서버장의 PIN은 서버 PC에서 "
-                                 "관리PIN초기화.py 로 지워 주세요"}), 400
-    if not users.clear_pin(username):
-        return jsonify({"error": "정해 둔 PIN이 없습니다"}), 400
+                                 "관리PIN초기화.py 로 돌려 주세요"}), 400
+    if not users.reset_pin(username):
+        return jsonify({"error": "이미 처음 PIN입니다"}), 400
     return jsonify(owner_list())
 
 

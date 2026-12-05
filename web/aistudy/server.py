@@ -105,6 +105,19 @@ def session_user():
     return user
 
 
+# 임시 비밀번호로 들어온 사람이 새 비밀번호를 정하기 전에도 쓸 수 있는 API
+TEMP_PASSWORD_OK = {"post_password"}
+
+
+def temp_password_block(user, view):
+    """임시 비밀번호인 채면 막는 답, 아니면 None. 화면은 must_change 를 보고
+    비밀번호 바꾸는 곳으로 보낸다."""
+    if view.__name__ in TEMP_PASSWORD_OK or not users.password_is_temp(user):
+        return None
+    return jsonify({"error": "임시 비밀번호로 로그인했어요. 먼저 새 비밀번호를 "
+                             "정해 주세요", "must_change": True}), 403
+
+
 def login_required(view):
     """로그인한 사람만 쓸 수 있는 API. 아이디를 첫 인자로 넘겨준다."""
     @functools.wraps(view)
@@ -112,6 +125,9 @@ def login_required(view):
         user = session_user()
         if not user:
             return jsonify({"error": "로그인이 필요합니다"}), 401
+        blocked = temp_password_block(user, view)
+        if blocked:
+            return blocked
         answer = view(user, *args, **kwargs)
         users.touch(user)
         return answer
@@ -125,6 +141,9 @@ def admin_required(view):
         user = session_user()
         if not user:
             return jsonify({"error": "로그인이 필요합니다"}), 401
+        blocked = temp_password_block(user, view)
+        if blocked:
+            return blocked
         if not users.is_admin(user):
             return jsonify({"error": "관리자만 볼 수 있습니다"}), 403
         return view(user, *args, **kwargs)
@@ -138,6 +157,9 @@ def owner_required(view):
         user = session_user()
         if not user:
             return jsonify({"error": "로그인이 필요합니다"}), 401
+        blocked = temp_password_block(user, view)
+        if blocked:
+            return blocked
         if not is_server_owner(user):
             return jsonify({"error": "서버장만 할 수 있습니다"}), 403
         return view(user, *args, **kwargs)

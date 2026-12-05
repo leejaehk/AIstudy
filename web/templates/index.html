@@ -212,26 +212,11 @@
         <span>생년월일</span>
         <input id="rs-birth" type="date" required>
       </label>
-      <label class="field">
-        <span>새 비밀번호</span>
-        <input id="rs-pw" type="password" required
-               autocomplete="new-password" placeholder="6자 이상">
-      </label>
-      <label class="field">
-        <span>새 비밀번호 확인</span>
-        <input id="rs-pw2" type="password" required
-               autocomplete="new-password" placeholder="한 번 더">
-      </label>
-
-      <label class="keep">
-        <input id="rs-keep" type="checkbox" checked>
-        <span>로그인 유지</span>
-      </label>
-
-      <button class="btn-auth" type="submit">비밀번호 바꾸기</button>
+      <button class="btn-auth" type="submit">임시 비밀번호로 바꾸기</button>
       <p class="auth-msg" id="rs-msg" hidden></p>
       <p class="auth-hint">저장된 비밀번호는 암호화되어 있어 알려드릴 수 없습니다.
-        대신 새로 정하는 방식입니다.</p>
+        대신 임시 비밀번호 <b>123456</b>으로 바꿔 드려요. 30분 안에 로그인해서
+        새 비밀번호를 정해 주세요.</p>
     </form>
   </section>
 
@@ -258,6 +243,13 @@
     <div class="summary card clock-card">
       <p class="clock-date" id="clock-date">–</p>
       <p class="clock-time" id="clock-time">–</p>
+    </div>
+
+    <!-- 서버장·관리자가 아직 처음 관리 PIN(123456)을 쓰면 바꾸라고 알린다 -->
+    <div class="card pin-warn" id="pin-warn" hidden>
+      <p class="pin-warn-title">⚠️ 관리 PIN을 바꿔 주세요</p>
+      <p class="pin-warn-text" id="pin-warn-text"></p>
+      <button type="button" class="btn-sub" id="pin-warn-go">PIN 바꾸러 가기</button>
     </div>
 
     <h3 class="section-label">학습 메뉴</h3>
@@ -351,6 +343,9 @@
 
       <h3 class="section-label">비밀번호 바꾸기</h3>
       <form class="card auth-card" id="pw-form">
+        <p class="pin-warn-title" id="pw-temp-note" hidden>
+          ⚠️ 임시 비밀번호로 로그인했어요. 새 비밀번호를 정해야 앱을 쓸 수 있어요.
+        </p>
         <label class="field">
           <span>지금 비밀번호</span>
           <input id="pw-now" type="password" required autocomplete="current-password">

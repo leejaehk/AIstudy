@@ -16,6 +16,8 @@ from aistudy.config import (
     QUIZ_PATH,
     STATS_PATH,
     SUBJECTS_PATH,
+    TEMP_PASSWORD,
+    TEMP_PASSWORD_MINUTES,
     THEMES,
     USAGE_PATH,
 )
@@ -68,6 +70,8 @@ def account_payload(user):
         "owner": is_server_owner(user),   # 서버 끄기·다시 켜기 버튼
         "protected": bool(user) and is_protected(user),   # 관리 PIN 이 필요한 계정
         "has_pin": bool(user) and users.has_pin(user),
+        "pin_default": bool(user) and users.pin_is_default(user),   # 바꾸라고 알림
+        "pw_temp": bool(user) and users.password_is_temp(user),     # 새 비밀번호를 정해야 함
         "on_server_pc": from_this_pc(),   # 관리 PIN 은 서버 PC에서만 정한다
         "member": bool(user) and users.is_member(user),
         "theme": (row or {}).get("theme") or DEFAULT_THEME,
@@ -261,7 +265,12 @@ def post_login():
     if left <= 0:                    # 마지막으로 틀린 지 잠금 시간이 지났으면 다시 센다
         tries = 0
 
-    if not users.check(username, body.get("password")):
+    state = users.password_state(username, body.get("password"))
+    if state == "expired":
+        return jsonify({"error": f"임시 비밀번호는 {TEMP_PASSWORD_MINUTES}분 "
+                                 f"안에만 쓸 수 있어요. '비밀번호를 잊으셨나요?'"
+                                 f"에서 다시 해 주세요"}), 401
+    if state != "ok":
         return login_failed(username, key, tries, max_tries,
                             lock_seconds, "아이디 또는 비밀번호가")
 
@@ -282,6 +291,12 @@ def post_login():
             if not users.check_pin(username, pin):
                 return login_failed(username, key, tries, max_tries,
                                     lock_seconds, "관리 PIN이")
+            # 처음 PIN(누구나 볼 수 있는 값)으로는 서버 PC에서만 들어온다
+            if users.pin_is_default(username) and not from_this_pc():
+                _login_fails.pop(key, None)
+                return jsonify({"error": "관리 PIN이 아직 처음 PIN이에요. "
+                                         "서버 PC에서 로그인해 PIN을 바꾼 뒤에 "
+                                         "폰에서 쓸 수 있어요"}), 403
 
     _login_fails.pop(key, None)
     start_session(username, body.get("remember"))
@@ -333,14 +348,15 @@ def reset_locked_for(username):
 
 @app.post("/api/reset-password")
 def post_reset_password():
-    """비밀번호를 잊었을 때: 아이디 + 생년월일이 맞으면 새로 정한다.
+    """비밀번호를 잊었을 때: 아이디 + 생년월일이 맞으면 임시 비밀번호로 돌린다.
 
-    저장된 비밀번호는 되돌릴 수 없게 암호화돼 있어 알려줄 수 없습니다.
-    관리자는 생년월일만으로는 부족해서, 서버를 켠 PC에서만 다시 정할 수 있다.
+    저장된 비밀번호는 되돌릴 수 없게 암호화돼 있어 알려줄 수 없으므로,
+    임시 비밀번호(TEMP_PASSWORD)로 돌려 두고 로그인하면 새로 정하게 한다.
+    임시 비밀번호는 누구나 아는 값이라 TEMP_PASSWORD_MINUTES 분 안에만 쓸 수
+    있다. 관리자·서버장은 생년월일만으로는 부족해서 서버 PC에서만 된다.
     """
     body = request.get_json(silent=True) or {}
     username = (body.get("username") or "").strip()
-    password = body.get("password") or ""
 
     if is_protected(username) and not from_this_pc():
         return jsonify({"error": ADMIN_ONLY_HERE}), 403
@@ -349,22 +365,17 @@ def post_reset_password():
     if left:
         return jsonify({"error": f"여러 번 틀렸습니다. {left // 60 + 1}분 뒤에 "
                                  f"다시 시도해 주세요"}), 429
-    if password != (body.get("password2") or password):
-        return jsonify({"error": "비밀번호가 서로 다릅니다"}), 400
 
     if not users.check_birth(username, body.get("birth")):
         tries = _reset_fails.get(username, (0, 0))[0] + 1
         _reset_fails[username] = (tries, time.monotonic() + RESET_LOCK_SECONDS)
         return jsonify({"error": "아이디 또는 생년월일이 맞지 않습니다"}), 401
 
-    try:
-        users.set_password(username, password)
-    except ValueError as err:
-        return jsonify({"error": str(err)}), 400
-
+    users.set_temp_password(username)
     _reset_fails.pop(username, None)
-    start_session(username, body.get("remember"))
-    return jsonify(account_payload(username))
+    return jsonify({"ok": True, "username": username,
+                    "temp_password": TEMP_PASSWORD,
+                    "minutes": TEMP_PASSWORD_MINUTES})
 
 
 # 이름과 생년월일을 바꿔 가며 찍어 보는 것을 막는다 {접속 주소: [실패횟수, 풀리는 시각]}

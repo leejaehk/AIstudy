@@ -1439,6 +1439,15 @@ button.tier-chip { border: 0; cursor: pointer; font-family: inherit; }
 .mail-more[open] summary { margin-bottom: 12px; }
 .mail-more .field + .field { margin-top: 12px; }
 
+/* 처음 관리 PIN 경고 (홈 맨 위) */
+.pin-warn { margin: 16px 24px 0; padding: 16px 18px; display: grid; gap: 8px;
+            border: 1px solid #fca5a5; background: #fff5f5; }
+.pin-warn-title { margin: 0; font-weight: 800; color: #b91c1c; }
+.pin-warn-text { margin: 0; font-size: 13px; line-height: 1.6; color: var(--ink-deep); }
+.pin-warn .btn-sub { justify-self: start; }
+[data-dark="on"] .pin-warn { background: #2a1414; border-color: #7f1d1d; }
+[data-dark="on"] .pin-warn-title { color: #fca5a5; }
+
 /* 관리자 정하기 (서버장만) */
 .owner-card { padding: 18px 20px; display: grid; gap: 12px; }
 #account .owner-card { margin: 0 24px; }

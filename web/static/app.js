@@ -39,6 +39,10 @@ async function api(path, method = 'GET', body) {
     me = { user: null, has_users: true };
     go('login');
   }
+  if (res.status === 403 && data.must_change && me.user) {
+    me.pw_temp = true;
+    if (location.hash !== '#account') go('account');
+  }
   if (!res.ok) {
     const err = new Error(data.error || '문제가 생겼어요');
     err.data = data;             // need_pin 처럼 서버가 덧붙인 것을 볼 수 있게
@@ -69,6 +73,12 @@ function render() {
   const card = head && document.querySelector(`.menu-card[data-key="${head}"]`);
 
   if (quitting) return;   // 종료 화면은 그대로 둔다
+
+  // 임시 비밀번호로 들어왔으면 새 비밀번호를 정할 때까지 계정 설정에만 둔다
+  if (me.user && me.pw_temp && head !== 'account') {
+    location.replace('#account');
+    return;
+  }
 
   let id = 'splash';
   if (head === 'signup' || head === 'login' || head === 'find-id'
@@ -125,9 +135,24 @@ function render() {
     $('#shutdown-dot').hidden = !me.owner;
     $('#restart').hidden = !me.owner;
     $('#restart-dot').hidden = !me.owner;
+    renderPinWarn();
     loadUsage();
   }
 }
+
+/* 서버장·관리자가 아직 처음 관리 PIN(123456)이면 홈 맨 위에 알린다.
+   PIN 은 서버 PC에서만 바꿀 수 있으므로, 폰에서는 그렇게 안내한다. */
+function renderPinWarn() {
+  const show = !!(me.protected && me.pin_default);
+  $('#pin-warn').hidden = !show;
+  if (!show) return;
+  $('#pin-warn-text').textContent = me.on_server_pc
+    ? '지금 관리 PIN이 처음 PIN(123456)이에요. 누구나 알 수 있는 번호라, '
+      + '바꾸기 전에는 폰에서 이 계정으로 로그인할 수 없습니다.'
+    : '지금 관리 PIN이 처음 PIN(123456)이에요. 서버 PC에서 바꿔 주세요.';
+  $('#pin-warn-go').hidden = !me.on_server_pc;
+}
+on('#pin-warn-go', 'click', () => go('account'));
 
 function go(route) {
   const next = route ? `#${route}` : '#';   // 빈 값 = 표지로
@@ -292,15 +317,31 @@ $('#find-id-form').addEventListener('submit', async (e) => {
   }
 });
 
-$('#reset-form').addEventListener('submit', (e) => {
+/* 비밀번호를 잊었을 때: 임시 비밀번호(123456)로 돌린 뒤 로그인 화면으로 보낸다.
+   로그인하면 새 비밀번호를 정할 때까지 계정 설정에만 머문다. */
+$('#reset-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  submitAuth('/api/reset-password', {
-    username: $('#rs-id').value.trim(),
-    birth: $('#rs-birth').value,
-    password: $('#rs-pw').value,
-    password2: $('#rs-pw2').value,
-    remember: $('#rs-keep').checked,
-  }, $('#rs-msg'), e.target.querySelector('.btn-auth'));
+  const button = e.target.querySelector('.btn-auth');
+  button.disabled = true;
+  authError($('#rs-msg'), '');
+  try {
+    const data = await api('/api/reset-password', 'POST', {
+      username: $('#rs-id').value.trim(),
+      birth: $('#rs-birth').value,
+    });
+    $('#reset-form').reset();
+    hidePinBox();
+    $('#li-id').value = data.username;
+    $('#li-pw').value = '';
+    go('login');
+    authError($('#li-msg'), `비밀번호를 임시 비밀번호 ${data.temp_password}(으)로 `
+      + `바꿨어요. ${data.minutes}분 안에 로그인해서 새 비밀번호를 정해 주세요.`);
+    $('#li-pw').focus();
+  } catch (err) {
+    authError($('#rs-msg'), err.message);
+  } finally {
+    button.disabled = false;
+  }
 });
 
 $('#logout').addEventListener('click', async () => {
@@ -2156,6 +2197,12 @@ function openAccount() {
 
   $('#pw-form').reset();
   showMsg($('#pw-msg'), '');
+  // 임시 비밀번호로 들어왔으면 새 비밀번호부터 정하게 한다
+  $('#pw-temp-note').hidden = !me.pw_temp;
+  if (me.pw_temp) {
+    $('#pw-now').value = '123456';
+    $('#pw-new').focus();
+  }
   $('#del-form').hidden = true;
   $('#del-open').hidden = !!me.admin ? true : false;
   $('#del-pw').value = '';
@@ -2167,6 +2214,10 @@ function openAccount() {
     : '문제 · 오답 · 계획 · 기록이 모두 함께 지워집니다.';
   $('#del-open').hidden = !!me.admin;
   renderPinSection();
+  if (me.pw_temp) {                 // 새 비밀번호를 정하기 전에는 다른 것은 막혀 있다
+    $('#owner-section').hidden = true;
+    return;
+  }
   loadOwnerSection();
 }
 
@@ -2256,7 +2307,10 @@ function renderOwnerList(data) {
     if (p.school) tags.push(p.school);
     if (p.owner) tags.push('서버장 (관리자 역할 포함)');
     else if (p.admin) tags.push('관리자');
-    if (p.admin) tags.push(p.has_pin ? 'PIN 있음' : 'PIN 아직 없음');
+    if (p.admin) {
+      tags.push(!p.has_pin ? 'PIN 아직 없음'
+        : p.pin_default ? 'PIN 처음 그대로(123456)' : 'PIN 바꿈');
+    }
     sub.textContent = tags.join(' · ');
     who.append(name, sub);
     li.appendChild(who);
@@ -2271,11 +2325,12 @@ function renderOwnerList(data) {
       tools.appendChild(toggle);
     }
 
-    // 관리자가 PIN 을 잊었을 때. 서버장의 PIN 은 서버 PC의 관리PIN초기화.py 로.
-    if (p.admin && p.has_pin && !p.owner) {
+    // 관리자가 PIN 을 잊었을 때 처음 PIN 으로 돌린다.
+    // 서버장의 PIN 은 서버 PC의 관리PIN초기화.py 로.
+    if (p.admin && !p.owner && !p.pin_default) {
       const clear = make('button', 'btn-sub');
       clear.type = 'button';
-      clear.textContent = 'PIN 지우기';
+      clear.textContent = 'PIN 처음으로';
       clear.addEventListener('click', () => clearPin(p));
       tools.appendChild(clear);
     }
@@ -2305,13 +2360,13 @@ async function setAdmin(p, on) {
 }
 
 async function clearPin(p) {
-  const msg = `${p.name}(@${p.user})의 관리 PIN을 지울까요?\n\n`
-    + '지운 뒤에는 서버 PC에서 비밀번호만으로 로그인해 새 PIN을 정해야 합니다.';
+  const msg = `${p.name}(@${p.user})의 관리 PIN을 처음 PIN(123456)으로 돌릴까요?\n\n`
+    + '그 뒤에는 서버 PC에서 처음 PIN으로 로그인해 새 PIN을 정해야 합니다.';
   if (!window.confirm(msg)) return;
   try {
     renderOwnerList(await api(
       `/api/owner/accounts/${encodeURIComponent(p.user)}/clear-pin`, 'POST'));
-    showMsg($('#owner-msg'), 'PIN을 지웠어요');
+    showMsg($('#owner-msg'), 'PIN을 처음 PIN(123456)으로 돌렸어요');
   } catch (err) {
     showMsg($('#owner-msg'), err.message);
   }
@@ -2325,7 +2380,12 @@ function renderPinSection() {
   showMsg($('#pin-msg'), '');
   $('#pin-fields').hidden = !me.on_server_pc;
   let note;
-  if (!me.has_pin) {
+  if (me.pin_default) {
+    note = me.on_server_pc
+      ? '⚠️ 지금 PIN은 처음 PIN(123456)이에요. 누구나 알 수 있는 번호라 꼭 '
+        + '바꿔 주세요. 바꾸기 전에는 폰에서 이 계정으로 로그인할 수 없습니다.'
+      : '⚠️ 지금 PIN은 처음 PIN(123456)이에요. 서버 PC에서 바꿔 주세요.';
+  } else if (!me.has_pin) {
     note = me.on_server_pc
       ? '⚠️ 관리 PIN을 아직 정하지 않았어요. 정하기 전에는 폰 등 다른 기기에서 '
         + '이 계정으로 로그인할 수 없습니다.'
@@ -2355,6 +2415,7 @@ on('#pin-form', 'submit', async (e) => {
     me.has_users = true;
     renderPinSection();
     showMsg($('#pin-msg'), had ? '관리 PIN을 바꿨어요' : '관리 PIN을 정했어요');
+    renderPinWarn();
   } catch (err) {
     showMsg($('#pin-msg'), err.message);
   } finally {
@@ -2373,6 +2434,13 @@ on('#pw-form', 'submit', async (e) => {
       new2: $('#pw-new2').value,
     });
     $('#pw-form').reset();
+    if (me.pw_temp) {               // 임시 비밀번호를 벗어났다 → 이제 앱을 쓸 수 있다
+      me = await api('/api/me');
+      me.has_users = true;
+      $('#pw-temp-note').hidden = true;
+      go('home');
+      return;
+    }
     showMsg($('#pw-msg'), '비밀번호를 바꿨어요');
   } catch (err) {
     showMsg($('#pw-msg'), err.message);

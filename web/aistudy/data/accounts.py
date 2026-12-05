@@ -10,6 +10,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from aistudy.config import (
     ACCOUNTS_PATH,
     DARK_KEYS,
+    DEFAULT_PIN,
     DEFAULT_DARK,
     DEFAULT_THEME,
     LEGACY_ADMINS_PATH,
@@ -19,6 +20,8 @@ from aistudy.config import (
     MEMBER_DAYS,
     PLANS,
     SERVER_OWNERS,
+    TEMP_PASSWORD,
+    TEMP_PASSWORD_MINUTES,
     TIER_ADMIN,
     TIER_GUEST,
     TIER_MEMBER,
@@ -151,7 +154,26 @@ class Users:
                  if self.tier_of(username, row) != tier]
         if moved or set(raw) != set(TIERS):
             self._save(self._load())
+        self.give_default_pins()
         return moved
+
+    def give_default_pins(self):
+        """관리 PIN 이 없는 서버장·관리자에게 처음 PIN 을 넣어 준다."""
+        data = self._load()
+        missing = [name for name, row in data.items()
+                   if (self.is_owner(name) or row.get("admin"))
+                   and not row.get("pin")]
+        for name in missing:
+            self._default_pin(data[name])
+        if missing:
+            self._save(data)
+        return missing
+
+    @staticmethod
+    def _default_pin(row):
+        row["pin"] = generate_password_hash(DEFAULT_PIN)
+        row["pin_default"] = True       # 아직 처음 PIN 이다 → 바꾸라고 알린다
+        row["pin_changed_at"] =             datetime.datetime.now().isoformat(timespec="seconds")
 
     def add(self, username, password, name, birth, level, grade):
         """만들면 아이디를 돌려주고, 문제가 있으면 ValueError."""
@@ -182,6 +204,8 @@ class Users:
             "auto_renew": False,   # 기간이 끝나면 자동으로 다시 결제할지
             "renew_plan": PLANS[0]["key"],
         }
+        if self.is_owner(username):            # 서버장은 처음 PIN 을 받는다
+            self._default_pin(data[username])
         self._save(data)
         return username
 
@@ -314,10 +338,37 @@ class Users:
         return data[username]
 
     def check(self, username, password):
+        return self.password_state(username, password) == "ok"
+
+    def password_state(self, username, password):
+        """"ok" — 맞음, "bad" — 틀림, "expired" — 임시 비밀번호인데 기간이 지남."""
         row = self.get(username)
-        if not row:
-            return False
-        return check_password_hash(row.get("password", ""), password or "")
+        if not row or not check_password_hash(row.get("password", ""),
+                                               password or ""):
+            return "bad"
+        until = row.get("pw_temp_until")
+        if until and datetime.datetime.fromisoformat(until) <                 datetime.datetime.now():
+            return "expired"
+        return "ok"
+
+    def password_is_temp(self, username):
+        """임시 비밀번호(TEMP_PASSWORD)인 채로 있는지. 그동안은 새 비밀번호를
+        정하기 전에는 다른 것을 할 수 없다."""
+        return bool((self.get(username) or {}).get("pw_temp_until"))
+
+    def set_temp_password(self, username):
+        """비밀번호를 잊었을 때 임시 비밀번호로 돌린다.
+
+        누구나 아는 값이므로 TEMP_PASSWORD_MINUTES 분 안에만 쓸 수 있다.
+        """
+        data = self._load_for(username)
+        row = data[username]
+        now = datetime.datetime.now()
+        row["password"] = generate_password_hash(TEMP_PASSWORD)
+        row["pw_temp_until"] = (now + datetime.timedelta(
+            minutes=TEMP_PASSWORD_MINUTES)).isoformat(timespec="seconds")
+        row["password_changed_at"] = now.isoformat(timespec="seconds")
+        self._save(data)
 
     def check_birth(self, username, birth):
         """비밀번호를 잊었을 때 본인 확인용."""
@@ -334,8 +385,11 @@ class Users:
     def set_password(self, username, password):
         if len(password or "") < PASSWORD_MIN:
             raise ValueError(f"비밀번호는 {PASSWORD_MIN}자 이상으로 지어 주세요")
+        if password == TEMP_PASSWORD:
+            raise ValueError("임시 비밀번호와 다른 비밀번호로 지어 주세요")
         data = self._load_for(username)
         data[username]["password"] = generate_password_hash(password)
+        data[username].pop("pw_temp_until", None)   # 이제 임시 비밀번호가 아니다
         data[username]["password_changed_at"] = \
             datetime.datetime.now().isoformat(timespec="seconds")
         self._save(data)
@@ -344,6 +398,8 @@ class Users:
         """관리자로 정하거나 푼다 (서버장만 부른다)."""
         data = self._load_for(username)
         data[username]["admin"] = bool(on)
+        if on and not data[username].get("pin"):   # 새 관리자는 처음 PIN 을 받는다
+            self._default_pin(data[username])
         self._save(data)
         return data[username]
 
@@ -352,6 +408,11 @@ class Users:
 
     def has_pin(self, username):
         return bool((self.get(username) or {}).get("pin"))
+
+    def pin_is_default(self, username):
+        """아직 처음 PIN(DEFAULT_PIN)을 쓰고 있는지."""
+        row = self.get(username) or {}
+        return bool(row.get("pin")) and bool(row.get("pin_default"))
 
     def check_pin(self, username, pin):
         stored = (self.get(username) or {}).get("pin")
@@ -362,21 +423,26 @@ class Users:
         if not PIN_RE.match(pin):
             raise ValueError(f"관리 PIN은 숫자 {PIN_MIN}~{PIN_MAX}자리로 "
                              f"정해 주세요")
+        if pin == DEFAULT_PIN:
+            raise ValueError("처음 PIN과 다른 번호로 정해 주세요")
         data = self._load_for(username)
         data[username]["pin"] = generate_password_hash(pin)
+        data[username]["pin_default"] = False
         data[username]["pin_changed_at"] = \
             datetime.datetime.now().isoformat(timespec="seconds")
         self._save(data)
 
-    def clear_pin(self, username):
-        """관리 PIN 을 지운다 (잊어버렸을 때). 그 뒤에는 서버 PC에서 비밀번호만으로
-        로그인해 새 PIN 을 정한다. 지웠으면 True."""
+    def reset_pin(self, username):
+        """관리 PIN 을 처음 PIN(DEFAULT_PIN)으로 돌린다 (잊어버렸을 때).
+
+        처음 PIN 으로는 서버 PC에서만 로그인되고, 로그인하면 바꾸라고 알린다.
+        이미 처음 PIN 이면 False.
+        """
         data = self._load_for(username)
-        if not data[username].get("pin"):
+        row = data[username]
+        if row.get("pin") and row.get("pin_default"):
             return False
-        data[username].pop("pin", None)
-        data[username]["pin_changed_at"] = \
-            datetime.datetime.now().isoformat(timespec="seconds")
+        self._default_pin(row)
         self._save(data)
         return True
 
