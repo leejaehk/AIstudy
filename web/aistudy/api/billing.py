@@ -3,7 +3,7 @@
 
 import datetime
 
-from flask import jsonify, request
+from flask import jsonify
 
 from aistudy.config import (
     IDLE_SKIP_DAYS,
@@ -12,7 +12,7 @@ from aistudy.config import (
     PLAN_KEYS,
     RENEW_BEFORE_DAYS,
 )
-from aistudy.server import app, login_required
+from aistudy.server import app, json_body, login_required
 from aistudy.stores import payments, users
 
 
@@ -94,10 +94,17 @@ def auto_renew_if_due(user):
         return None
     state = users.member_state(row)
     left = state["left"]
-    if left is not None and left > RENEW_BEFORE_DAYS:
+    if left is None:
+        return None                       # 회원이었던 적이 없다 (이을 기간이 없다)
+    if left > RENEW_BEFORE_DAYS:
         return None                       # 아직 여유가 있다
+    # 이 기간을 이으려고 이미 만든 갱신 주문이 있으면(기다리는 중·낸 것·
+    # 그만둔 것 모두) 다시 만들지 않는다. 그만둔 뒤 곧바로 또 생기지 않게.
+    if any(o.get("auto") and o.get("for_until") == state["until"]
+           for o in payments.all(user)):
+        return None
     if any(o.get("auto") for o in payments.pending(user)):
-        return None                       # 이미 만들어 둔 갱신 주문이 있다
+        return None                       # 기다리는 갱신 주문이 이미 있다
 
     why = renew_block(user, row)
     if why:
@@ -106,7 +113,10 @@ def auto_renew_if_due(user):
 
     users.set_renew_note(user, None)
     plan = PLAN_KEYS.get(row.get("renew_plan") or "m1") or PLANS[0]
-    return payments.add(user, plan, auto=True)
+    try:
+        return payments.add(user, plan, auto=True, for_until=state["until"])
+    except ValueError:
+        return None                       # 기다리는 주문이 이미 많다
 
 
 def billing_payload(user):
@@ -146,11 +156,15 @@ def post_checkout(user):
     결제사를 붙이면 여기서 결제창에 넘길 정보(주문번호·금액)를 함께 돌려주면
     됩니다. 주문번호는 order["id"] 를 그대로 쓰면 됩니다.
     """
-    body = request.get_json(silent=True) or {}
-    plan = PLAN_KEYS.get(body.get("plan"))
+    body = json_body()
+    plan = body.get("plan")
+    plan = PLAN_KEYS.get(plan) if isinstance(plan, str) else None
     if not plan:
         return jsonify({"error": "무엇을 살지 골라 주세요"}), 400
-    order = payments.add(user, plan)
+    try:
+        order = payments.add(user, plan)
+    except ValueError as err:
+        return jsonify({"error": str(err)}), 400
     data = billing_payload(user)
     data["order"] = order
     return jsonify(data), 201
@@ -182,9 +196,10 @@ def post_billing_cancel(user, order_id):
 @login_required
 def post_auto_renew(user):
     """기간이 끝나면 자동으로 다시 결제할지 정한다."""
-    body = request.get_json(silent=True) or {}
+    body = json_body()
     plan = body.get("plan")
-    if plan is not None and plan not in PLAN_KEYS:
+    if plan is not None and (not isinstance(plan, str)
+                             or plan not in PLAN_KEYS):
         return jsonify({"error": "없는 상품입니다"}), 400
     users.set_renew(user, body.get("on"), plan)
     return jsonify(billing_payload(user))
@@ -205,7 +220,7 @@ def post_billing_webhook():
     if PAYMENT_PROVIDER == "manual":
         return jsonify({"error": "결제사를 정하지 않았습니다"}), 503
 
-    body = request.get_json(silent=True) or {}
+    body = json_body()
     order = payments.find(body.get("orderId") or "")
     if not order:
         return jsonify({"error": "없는 주문입니다"}), 404

@@ -11,7 +11,7 @@ from aistudy.api.stats import stats_payload
 from aistudy.data.plans import valid_date, valid_time
 from aistudy.data.quiz import ETC_NAME
 from aistudy.limits import user_subjects
-from aistudy.server import app, login_required
+from aistudy.server import app, json_body, login_required, text_field
 from aistudy.stores import plans, quiz, stats
 
 
@@ -125,7 +125,7 @@ def get_auto_suggest(user):
 @login_required
 def post_plans_auto(user):
     """시험일까지 되풀이되는 시간표를 짠다. 약한 과목에 시간을 더 준다."""
-    body = request.get_json(silent=True) or {}
+    body = json_body()
     exam = plans.all(user, every=True)["exam"]
     if not exam or not exam.get("date"):
         return jsonify({"error": "먼저 시험일을 정해 주세요"}), 400
@@ -190,6 +190,12 @@ def post_plans_auto(user):
         if not share:
             return jsonify({"error": "시간이 너무 짧아요"}), 400
 
+    # 자정을 넘기면 끝 시각이 시작보다 앞서게 된다 (23:30 + 60분 → 00:30)
+    sh, sm = (int(x) for x in start.split(":"))
+    if sh * 60 + sm + total > 24 * 60:
+        return jsonify({"error": "공부가 자정을 넘겨요. 시작 시각을 앞당기거나 "
+                                 "하루 시간을 줄여 주세요"}), 400
+
     plans.clear_auto(user)                    # 전에 짜 둔 것을 걷어 낸다
     names = {s["id"]: s["name"] for s in mine}
     clock, made = start, []
@@ -218,7 +224,7 @@ def post_plan_spend(user, item_id):
 
     계획에 적어 둔 시간을 채우면 해낸 것으로 표시하고, 공부 기록에도 남깁니다.
     """
-    body = request.get_json(silent=True) or {}
+    body = json_body()
     try:
         minutes = int(body.get("minutes"))
     except (TypeError, ValueError):
@@ -231,7 +237,7 @@ def post_plan_spend(user, item_id):
         return jsonify({"error": "없는 계획입니다"}), 404
 
     stats.add(user, subject=done.get("subject"), minutes=minutes)
-    if done["filled"]:
+    if done["newly_done"]:              # 이번에 처음 채웠을 때만 센다
         stats.add(user, planned=1)
 
     data = plans_payload(user)
@@ -254,12 +260,15 @@ def delete_plans_auto(user):
 @app.put("/api/exam")
 @login_required
 def put_exam(user):
-    body = request.get_json(silent=True) or {}
+    body = json_body()
     try:
         date = valid_date(body.get("date"))
     except ValueError:
         return jsonify({"error": "날짜 형식이 올바르지 않습니다"}), 400
-    plans.set_exam(user, (body.get("title") or "시험").strip(), date)
+    plans.set_exam(user, text_field(body, "title") or "시험", date)
+    if date:
+        # 시험일을 옮기면 '시험까지' 짜 둔 계획도 새 날짜까지만 보이게 한다
+        plans.set_auto_until(user, date)
     if not date:
         # 시험이 없어졌으니 '시험까지' 짜 둔 계획도 함께 치운다.
         # 직접 적은 계획은 건드리지 않는다.

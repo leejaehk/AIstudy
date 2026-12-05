@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
 """관리자 API — 계정 관리·입금 확인"""
 
-from flask import jsonify, request
+from flask import jsonify
 
 from aistudy.api.account import purge_user
 from aistudy.api.billing import apply_payment
 from aistudy.config import MEMBER_DAYS
 from aistudy.data.accounts import school_label
-from aistudy.server import admin_required, app, is_server_owner
+from aistudy.server import admin_required, app, is_server_owner, json_body
 from aistudy.stores import asks, payments, plans, quiz, subjects, users
 
 
@@ -108,7 +108,7 @@ def post_confirm_payment(user, order_id):
 @admin_required
 def patch_admin_user(user, username):
     """결제를 확인하고 회원 / 비회원을 바꾼다."""
-    body = request.get_json(silent=True) or {}
+    body = json_body()
     if "member" not in body:
         return jsonify({"error": "바꿀 내용이 없습니다"}), 400
     row = users.get(username)

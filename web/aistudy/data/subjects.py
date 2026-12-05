@@ -52,7 +52,7 @@ class Subjects(UserFile):
         items = self.all(user)
         if len(items) >= self.MAX_ITEMS:
             raise ValueError("과목이 너무 많습니다")
-        name = (name or "").strip()
+        name = name.strip() if isinstance(name, str) else ""
         if not name:
             raise ValueError("과목 이름을 입력해 주세요")
         if any(i["name"] == name[:self.MAX_NAME] for i in items):
@@ -73,7 +73,7 @@ class Subjects(UserFile):
             if item.get("id") != subject_id:
                 continue
             if name is not None:
-                name = name.strip()
+                name = name.strip() if isinstance(name, str) else ""
                 if not name:
                     raise ValueError("과목 이름을 입력해 주세요")
                 if any(i["name"] == name[:self.MAX_NAME]

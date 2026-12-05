@@ -98,6 +98,9 @@ class Plans(UserFile):
     def _find(self, row, item_id):
         return find_by_id(row["items"], item_id)
 
+    def find(self, user, item_id):
+        return self._find(self._load(user), item_id)
+
     def add(self, user, text, time=None, end=None, subject=None, repeat=None,
             until=None, auto=False, minutes=None):
         row = self._load(user)
@@ -153,10 +156,14 @@ class Plans(UserFile):
                 item["done_at"] = (today_str() if today_str() in
                                    (item.get("done_days") or []) else None)
                 item["done_days"] = None
+        # 오늘 '못 함 → 해냄' 으로 바뀌었는지 (공부 기록에 한 번만 세려고)
+        was_done = bool(self.done_today(item))
         if done is not None:
             self._mark(item, done)
         self._save(user, row)
-        return {**item, "done_at": self.done_today(item)}
+        now_done = bool(self.done_today(item))
+        return {**item, "done_at": self.done_today(item),
+                "newly_done": now_done and not was_done}
 
     def _mark(self, item, done):
         """끝냈는지 표시. 되풀이 계획은 날마다 따로 센다."""
@@ -188,11 +195,13 @@ class Plans(UserFile):
 
         목표 = item.get("minutes")
         채움 = bool(목표) and 했던것[오늘] >= 목표
-        if 채움 and not self.done_today(item):
+        이번에_해냄 = 채움 and not self.done_today(item)   # 이번에 처음 채웠다
+        if 이번에_해냄:
             self._mark(item, True)
         self._save(user, row)
         return {**item, "done_at": self.done_today(item),
-                "spent_today": 했던것[오늘], "filled": 채움}
+                "spent_today": 했던것[오늘], "filled": 채움,
+                "newly_done": 이번에_해냄}
 
     def check_subject(self, user, subject):
         """그 과목의 오늘 계획 중 아직 못 한 것 하나를 해낸 것으로 표시한다.
@@ -211,6 +220,18 @@ class Plans(UserFile):
                 self._save(user, row)
                 return item
         return None
+
+    def set_auto_until(self, user, date):
+        """자동으로 짠 계획들이 보이는 마지막 날을 바꾼다 (시험일을 옮겼을 때)."""
+        row = self._load(user)
+        changed = False
+        for item in row["items"]:
+            if item.get("auto") and item.get("until") != date:
+                item["until"] = date
+                changed = True
+        if changed:
+            self._save(user, row)
+        return changed
 
     def clear_auto(self, user):
         """전에 자동으로 짠 계획을 걷어 낸다 (다시 짜기 전에)."""
@@ -250,26 +271,37 @@ def sort_items(items):
 
 
 def valid_date(value):
-    """빈 값이면 None, 올바른 날짜면 그대로. 형식이 틀리면 예외."""
+    """빈 값이면 None, 올바른 날짜면 'YYYY-MM-DD'. 형식이 틀리면 ValueError.
+
+    '20261205' 처럼 붙여 쓴 것도 받되, 저장된 날짜와 비교할 수 있게
+    '2026-12-05' 꼴로 바꿔 돌려준다. 글이 아니면(숫자 등) 틀린 형식으로 본다.
+    """
     if not value:
         return None
-    datetime.date.fromisoformat(value)  # 틀리면 ValueError
-    return value
+    if not isinstance(value, str):
+        raise ValueError("날짜 형식이 올바르지 않습니다")
+    return datetime.date.fromisoformat(value).isoformat()  # 틀리면 ValueError
 
 
 def valid_time(value):
     """빈 값이면 None, 'HH:MM' 이면 그대로. 형식이 틀리면 예외."""
     if not value:
         return None
-    datetime.time.fromisoformat(value)  # 틀리면 ValueError
-    return value[:5]
+    if not isinstance(value, str):
+        raise ValueError("시간 형식이 올바르지 않습니다")
+    return datetime.time.fromisoformat(value).strftime("%H:%M")  # 틀리면 ValueError
 
 
-def read_when(body):
-    """요청에서 시작·끝 시간을 꺼내 검사한다. 문제가 있으면 메시지를 돌려준다."""
+def read_when(body, old=None):
+    """요청에서 시작·끝 시간을 꺼내 검사한다. 문제가 있으면 메시지를 돌려준다.
+
+    old 를 주면(고칠 때) 요청에 없는 쪽은 원래 값을 그대로 쓴다. 예전에는
+    시작 시간만 바꾸면 끝 시간이 지워졌다.
+    """
+    old = old or {}
     try:
-        start = valid_time(body.get("time"))
-        end = valid_time(body.get("end"))
+        start = valid_time(body["time"] if "time" in body else old.get("time"))
+        end = valid_time(body["end"] if "end" in body else old.get("end"))
     except ValueError:
         return None, "시간 형식이 올바르지 않습니다"
     if end and not start:

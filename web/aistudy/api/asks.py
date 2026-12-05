@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """AI에게 질문 API"""
 
-from flask import jsonify, request
+from flask import jsonify
 
 from aistudy.limits import over_limit, usage_payload
-from aistudy.server import app, login_required
+from aistudy.server import app, json_body, login_required, text_field
 from aistudy.stores import asks, stats, usage
 
 
@@ -25,8 +25,8 @@ def get_asks(user):
 @app.post("/api/asks")
 @login_required
 def post_ask(user):
-    body = request.get_json(silent=True) or {}
-    text = (body.get("text") or "").strip()
+    body = json_body()
+    text = text_field(body, "text")
     if not text:
         return jsonify({"error": "질문을 입력해 주세요"}), 400
 

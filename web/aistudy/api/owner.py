@@ -1,11 +1,17 @@
 # -*- coding: utf-8 -*-
 """서버장 API — 관리자 정하기·관리자의 관리 PIN 되돌리기·보안 알림 메일"""
 
-from flask import jsonify, request
+from flask import jsonify
 
 from aistudy.data.accounts import school_label
 from aistudy.mailer import mail_public, save_mail, send_mail
-from aistudy.server import app, from_this_pc, is_server_owner, owner_required
+from aistudy.server import (
+    app,
+    from_this_pc,
+    is_server_owner,
+    json_body,
+    owner_required,
+)
 from aistudy.stores import users
 
 
@@ -55,10 +61,13 @@ def post_owner_admin(user, username):
         return jsonify({"error": "서버장은 언제나 관리자 역할도 합니다. "
                                  "바꾸려면 config.py 의 SERVER_OWNERS 를 "
                                  "고쳐 주세요"}), 400
-    body = request.get_json(silent=True) or {}
+    body = json_body()
     if "admin" not in body:
         return jsonify({"error": "바꿀 내용이 없습니다"}), 400
-    users.set_admin(username, body.get("admin"))
+    try:
+        users.set_admin(username, body.get("admin"))
+    except ValueError as err:
+        return jsonify({"error": str(err)}), 400
     return jsonify(owner_list())
 
 
@@ -100,7 +109,7 @@ def get_owner_mail(user):
 def put_owner_mail(user):
     if not from_this_pc():
         return jsonify({"error": PC_ONLY}), 403
-    body = request.get_json(silent=True) or {}
+    body = json_body()
     try:
         conf = save_mail(body.get("to"), body.get("smtp_host"),
                          body.get("smtp_port"), body.get("smtp_user"),

@@ -29,8 +29,10 @@ from aistudy.server import (
     from_this_pc,
     is_protected,
     is_server_owner,
+    json_body,
     login_required,
     session_user,
+    text_field,
 )
 from aistudy.storage import load_json, save_json
 from aistudy.stores import payments, subjects, users
@@ -47,6 +49,7 @@ def start_session(username, remember):
     # 계정으로 로그인해 둔 사람이 나중에 관리자가 되면, 이 표시가 없어서 한 번
     # 로그아웃되고 관리 PIN 으로 다시 들어와야 한다.
     session["secure"] = is_protected(username)
+    session["sid"] = users.session_id(username)   # 비밀번호가 바뀌면 끊기는 열쇠
     # 관리자·서버장이 서버 PC가 아닌 곳(폰 등)에서 들어오면 '로그인 유지'를
     # 하지 않는다. 브라우저를 닫으면 로그아웃되어, 폰을 잃어버려도 안전하다.
     if is_protected(username) and not from_this_pc():
@@ -94,7 +97,7 @@ def get_me():
 @login_required
 def patch_me(user):
     """학년이 올라갔을 때 바꾼다."""
-    body = request.get_json(silent=True) or {}
+    body = json_body()
     try:
         users.set_school(user, body.get("level"), body.get("grade"))
     except ValueError as err:
@@ -131,7 +134,7 @@ def purge_user(username):
 @login_required
 def post_password(user):
     """로그인한 채로 비밀번호 바꾸기. 지금 쓰는 비밀번호를 먼저 확인합니다."""
-    body = request.get_json(silent=True) or {}
+    body = json_body()
     if not users.check(user, body.get("current")):
         return jsonify({"error": "지금 비밀번호가 맞지 않아요"}), 400
     new = body.get("new") or ""
@@ -143,6 +146,8 @@ def post_password(user):
         users.set_password(user, new)
     except ValueError as err:
         return jsonify({"error": str(err)}), 400
+    # 열쇠가 바뀌어 다른 기기의 로그인은 끊기고, 지금 이 기기는 그대로 둔다
+    session["sid"] = users.session_id(user)
     return jsonify({"ok": True})
 
 
@@ -150,7 +155,7 @@ def post_password(user):
 @login_required
 def delete_me(user):
     """계정 지우기. 비밀번호로 본인을 확인하고, 자료도 함께 지웁니다."""
-    body = request.get_json(silent=True) or {}
+    body = json_body()
     if not users.check(user, body.get("password")):
         return jsonify({"error": "비밀번호가 맞지 않아요"}), 400
     if users.is_admin(user):
@@ -165,7 +170,7 @@ def delete_me(user):
 @login_required
 def put_theme(user):
     """앱 색 바꾸기. 고른 색은 계정에 저장됩니다."""
-    body = request.get_json(silent=True) or {}
+    body = json_body()
     try:
         color = users.set_theme(user, body.get("color"))
     except ValueError as err:
@@ -177,7 +182,7 @@ def put_theme(user):
 @login_required
 def put_dark(user):
     """밝게 / 어둡게 바꾸기."""
-    body = request.get_json(silent=True) or {}
+    body = json_body()
     try:
         mode = users.set_dark(user, body.get("mode"))
     except ValueError as err:
@@ -187,8 +192,8 @@ def put_dark(user):
 
 @app.post("/api/signup")
 def post_signup():
-    body = request.get_json(silent=True) or {}
-    username = (body.get("username") or "").strip()
+    body = json_body()
+    username = text_field(body, "username")
     password = body.get("password") or ""
     if password != (body.get("password2") or password):
         return jsonify({"error": "비밀번호가 서로 다릅니다"}), 400
@@ -253,8 +258,8 @@ def login_failed(username, key, tries, max_tries, lock_seconds, what):
 
 @app.post("/api/login")
 def post_login():
-    body = request.get_json(silent=True) or {}
-    username = (body.get("username") or "").strip()
+    body = json_body()
+    username = text_field(body, "username")
     key, max_tries, lock_seconds = login_rule(username)
 
     tries, until = _login_fails.get(key, (0, 0))
@@ -283,7 +288,7 @@ def post_login():
                                          "먼저 정해 주세요"}), 403
             # 서버 PC에서는 들어가게 하고, 계정 설정에서 PIN 을 정하게 한다
         else:
-            pin = str(body.get("pin") or "").strip()
+            pin = text_field(body, "pin")
             if not pin:
                 # 비밀번호는 맞았다. 화면이 PIN 칸을 띄운다 (틀린 것으로 세지 않음)
                 return jsonify({"error": "관리 PIN을 입력해 주세요",
@@ -314,16 +319,17 @@ def put_pin(user):
         return jsonify({"error": "관리자·서버장만 정할 수 있어요"}), 403
     if not from_this_pc():
         return jsonify({"error": "관리 PIN은 서버 PC에서만 정할 수 있어요"}), 403
-    body = request.get_json(silent=True) or {}
+    body = json_body()
     if not users.check(user, body.get("password")):
         return jsonify({"error": "비밀번호가 맞지 않아요"}), 400
-    pin = str(body.get("pin") or "").strip()
-    if pin != str(body.get("pin2") or "").strip():
+    pin = text_field(body, "pin")
+    if pin != text_field(body, "pin2"):
         return jsonify({"error": "PIN이 서로 다릅니다"}), 400
     try:
         users.set_pin(user, pin)
     except ValueError as err:
         return jsonify({"error": str(err)}), 400
+    session["sid"] = users.session_id(user)    # 이 기기는 로그인을 그대로 둔다
     return jsonify(account_payload(user))
 
 
@@ -355,8 +361,8 @@ def post_reset_password():
     임시 비밀번호는 누구나 아는 값이라 TEMP_PASSWORD_MINUTES 분 안에만 쓸 수
     있다. 관리자·서버장은 생년월일만으로는 부족해서 서버 PC에서만 된다.
     """
-    body = request.get_json(silent=True) or {}
-    username = (body.get("username") or "").strip()
+    body = json_body()
+    username = text_field(body, "username")
 
     if is_protected(username) and not from_this_pc():
         return jsonify({"error": ADMIN_ONLY_HERE}), 403
@@ -402,7 +408,7 @@ def post_find_id():
 
     body = request.get_json(silent=True)
     body = body if isinstance(body, dict) else {}
-    name = str(body.get("name") or "").strip()
+    name = text_field(body, "name")
     found = users.find_ids(name, str(body.get("birth") or ""))
     if not found:
         _find_fails[who] = (tries + 1, time.monotonic() + RESET_LOCK_SECONDS)

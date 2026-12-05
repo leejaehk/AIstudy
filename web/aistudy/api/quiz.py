@@ -15,7 +15,7 @@ from aistudy.limits import (
     usage_payload,
     user_subjects,
 )
-from aistudy.server import app, login_required
+from aistudy.server import app, json_body, login_required, text_field
 from aistudy.stores import plans, quiz, stats, subjects, usage, users
 
 
@@ -306,10 +306,10 @@ def get_quiz_search(user):
 @app.post("/api/quiz")
 @login_required
 def post_quiz(user):
-    body = request.get_json(silent=True) or {}
+    body = json_body()
     subject = body.get("subject")
-    question = (body.get("question") or "").strip()
-    answer = (body.get("answer") or "").strip()
+    question = text_field(body, "question")
+    answer = text_field(body, "answer")
     row = users.get(user) or {}
     if not subjects.find(user, subject):
         return jsonify({"error": "과목을 골라 주세요"}), 400
@@ -325,7 +325,7 @@ def post_quiz(user):
     if full:
         return jsonify({"error": full, **quiz_payload(user, subject)}), 429
 
-    note = (body.get("note") or "").strip()
+    note = text_field(body, "note")
     guessed = None
     here = subjects.find(user, subject) or {}
     if not main and here.get("name") == ETC_NAME:
@@ -363,19 +363,25 @@ def read_bulk(text):
     줄은 넘어갑니다. 읽은 것과 못 읽은 줄을 함께 돌려줍니다.
     """
     rows, bad = [], []
-    for no, line in enumerate((text or "").splitlines(), 1):
+    if not isinstance(text, str):
+        text = ""
+    for no, line in enumerate(text.splitlines(), 1):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
         if len(rows) >= BULK_MAX_LINES:
             bad.append({"line": no, "text": line[:40],
-                        "why": f"한 번에 {BULK_MAX_LINES}줄까지만 됩니다"})
-            continue
+                        "why": f"한 번에 {BULK_MAX_LINES}줄까지만 돼요. "
+                               f"이 줄부터는 넣지 않았어요"})
+            break
 
+        # 띄어 쓴 ' / ' 를 먼저 본다. 그래야 '1/2 + 1/2 = ? / 1' 이나
+        # '속도의 단위는? / m/s' 처럼 문제·정답 안의 / 가 갈리지 않는다.
+        # 앞의 두 번만 가르므로 해설 안의 / 나 쉼표는 그대로 남는다.
         parts = None
-        for sep in ("/", "	", ","):
+        for sep in (" / ", "	", "/", ","):
             if sep in line:
-                parts = [p.strip() for p in line.split(sep)]
+                parts = [p.strip() for p in line.split(sep, 2)]
                 break
         if not parts or len(parts) < 2 or not parts[0] or not parts[1]:
             bad.append({"line": no, "text": line[:40],
@@ -390,7 +396,7 @@ def read_bulk(text):
 @login_required
 def post_quiz_bulk(user):
     """여러 줄을 한 번에 문제로 넣는다. 만들기 한도만큼만 들어갑니다."""
-    body = request.get_json(silent=True) or {}
+    body = json_body()
     subject = body.get("subject")
     if not subjects.find(user, subject):
         return jsonify({"error": "과목을 골라 주세요"}), 400
@@ -449,7 +455,7 @@ def patch_quiz(user, item_id):
     '기타'에 넣어 둔 문제의 주된 과목을 나중에 정해 주면, 그때부터 그 과목의
     횟수가 오릅니다. 주된 과목을 오늘 다 썼으면 보관 과목으로 넘어갑니다.
     """
-    body = request.get_json(silent=True) or {}
+    body = json_body()
     subject = body.get("subject")
     if subject is not None and not subjects.find(user, subject):
         return jsonify({"error": "없는 과목입니다"}), 400
@@ -498,7 +504,7 @@ def post_grade(user, item_id):
                             "quiz": quiz_payload(user, subject),
                             "usage": usage_payload(user)}), 429
 
-    body = request.get_json(silent=True) or {}
+    body = json_body()
     result = quiz.grade(user, item_id, body.get("given"))
     if result is None:
         return jsonify({"error": "없는 문제입니다"}), 404

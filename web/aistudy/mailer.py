@@ -53,9 +53,10 @@ def mail_public(conf=None):
 
 def save_mail(to, smtp_host, smtp_port, smtp_user, smtp_password=None):
     """설정을 검사해서 저장한다. 비밀번호를 비워 두면 예전 것을 그대로 쓴다."""
-    to = (to or "").strip()
-    smtp_user = (smtp_user or "").strip()
-    smtp_host = (smtp_host or "").strip()
+    def text(value):                       # 글이 아니면(숫자 등) 빈 글로
+        return value.strip() if isinstance(value, str) else ""
+    to, smtp_user, smtp_host = text(to), text(smtp_user), text(smtp_host)
+    smtp_password = smtp_password if isinstance(smtp_password, str) else ""
     if not EMAIL_RE.match(to):
         raise ValueError("알림 받을 이메일 주소를 확인해 주세요")
     if not EMAIL_RE.match(smtp_user):
@@ -63,6 +64,8 @@ def save_mail(to, smtp_host, smtp_port, smtp_user, smtp_password=None):
     if not smtp_host:
         raise ValueError("메일 서버 주소를 적어 주세요 (Gmail 은 smtp.gmail.com)")
     try:
+        if isinstance(smtp_port, bool):
+            raise ValueError
         smtp_port = int(smtp_port)
     except (TypeError, ValueError):
         raise ValueError("메일 서버 포트는 숫자로 적어 주세요") from None

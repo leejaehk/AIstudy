@@ -53,7 +53,9 @@ def load_secret():
 app = Flask(__name__, root_path=BASE_DIR)
 app.secret_key = load_secret()
 app.permanent_session_lifetime = datetime.timedelta(days=REMEMBER_DAYS)
-app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
+                  # 요청 본문은 1MB까지만 받는다 (문제 여러 개 넣기도 이 안에 든다)
+                  MAX_CONTENT_LENGTH=1024 * 1024)
 
 
 # 관리자·서버장 아이디는 이름만 보고 정해지므로, 같은 와이파이의 다른 사람이
@@ -72,6 +74,22 @@ def is_server_owner(username):
 def is_protected(username):
     """이 PC에서만 가입·비밀번호 재설정을 받는 계정인지 (관리자·서버장)."""
     return users.is_admin(username) or is_server_owner(username)
+
+
+def json_body():
+    """요청 본문(JSON). 객체가 아니면(목록·숫자·깨진 글 등) 빈 객체로 본다.
+
+    예전에는 `request.get_json(silent=True) or {}` 를 곳곳에 썼는데, 본문이
+    [1] 같은 목록이면 .get() 에서 서버 오류(500)가 났다.
+    """
+    body = request.get_json(silent=True)
+    return body if isinstance(body, dict) else {}
+
+
+def text_field(body, key):
+    """본문의 글 칸. 글이 아니면(숫자·목록 등) 빈 글로 보고, 앞뒤 공백을 뗀다."""
+    value = body.get(key)
+    return value.strip() if isinstance(value, str) else ""
 
 
 def from_this_pc():
@@ -102,6 +120,11 @@ def session_user():
     if is_protected(user) and not session.get("secure"):
         session.clear()
         return None
+    # 비밀번호·PIN 이 바뀌었거나, 계정을 지운 뒤 같은 아이디로 새로 만들었으면
+    # 열쇠가 달라진다. 그러면 예전에 로그인해 둔 기기는 여기서 끊긴다.
+    if session.get("sid") != users.session_id(user):
+        session.clear()
+        return None
     return user
 
 
@@ -112,7 +135,15 @@ TEMP_PASSWORD_OK = {"post_password"}
 def temp_password_block(user, view):
     """임시 비밀번호인 채면 막는 답, 아니면 None. 화면은 must_change 를 보고
     비밀번호 바꾸는 곳으로 보낸다."""
-    if view.__name__ in TEMP_PASSWORD_OK or not users.password_is_temp(user):
+    if not users.password_is_temp(user):
+        return None
+    if users.temp_expired(user):
+        # 30분이 지나면 임시 비밀번호로는 새 비밀번호도 정할 수 없다 (예전에는
+        # '지금 비밀번호가 맞지 않아요'만 떠서 갇혔다). 로그아웃시키고 안내한다.
+        session.clear()
+        return jsonify({"error": "임시 비밀번호를 쓸 수 있는 시간이 지났어요. "
+                                 "'비밀번호를 잊으셨나요?'에서 다시 해 주세요"}), 401
+    if view.__name__ in TEMP_PASSWORD_OK:
         return None
     return jsonify({"error": "임시 비밀번호로 로그인했어요. 먼저 새 비밀번호를 "
                              "정해 주세요", "must_change": True}), 403
@@ -178,6 +209,10 @@ _one_at_a_time = threading.Lock()
 
 @app.before_request
 def hold_lock():
+    # 본문을 먼저 다 받은 뒤에 차례를 잡는다. 예전에는 차례를 잡고 나서 본문을
+    # 받았기 때문에, 본문을 아주 천천히 보내는 사람 하나가 서버 전체를 멈출 수
+    # 있었다 (로그인하지 않아도).
+    request.get_data(cache=True)
     _one_at_a_time.acquire()
     g.holding_lock = True
 

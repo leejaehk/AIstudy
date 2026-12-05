@@ -83,14 +83,23 @@ class Quiz(UserFile):
         return item
 
     def move_subject(self, user, old, new):
-        """과목을 지울 때 그 과목의 문제들을 다른 과목으로 옮긴다."""
+        """과목을 지울 때 그 과목의 문제들을 다른 과목(new)으로 옮긴다.
+
+        그 과목을 '주된 과목'으로 가리키던 문제는 주된 과목을 비운다 (다시
+        짐작하게). 옮긴 문제 수를 돌려준다.
+        """
         items = self._load(user)
         moved = 0
+        changed = False
         for item in items:
-            if item.get("subject") == old:
+            if item.get("subject") == old and new:
                 item["subject"] = new
                 moved += 1
-        if moved:
+                changed = True
+            if item.get("main") == old:   # 지운 과목을 주된 과목으로 가리키지 않게
+                item["main"] = None
+                changed = True
+        if changed:
             self._save(user, items)
         return moved
 
@@ -116,6 +125,8 @@ class Quiz(UserFile):
                 item["wrong"] = True
                 item["stage"] = 0                    # 처음으로 돌아간다
                 item["due"] = today.isoformat()      # 오늘 다시 볼 수 있다
+            elif was_wrong and (item.get("due") or "") > today.isoformat():
+                pass   # 복습일 전에 미리 맞힌 것: 칸은 그대로 (같은 날 졸업 막기)
             elif was_wrong:
                 stage = item.get("stage", 0) + 1     # 한 칸 나아간다
                 if stage >= len(REVIEW_STEPS):
@@ -216,5 +227,9 @@ def guess_subject(text, choices):
 def same_answer(given, answer):
     """띄어쓰기와 대소문자는 무시하고 비교한다."""
     def norm(text):
-        return re.sub(r"\s+", "", (text or "")).strip().lower()
+        if isinstance(text, (int, float)) and not isinstance(text, bool):
+            text = str(text)             # 숫자로 보낸 답도 글로 본다
+        if not isinstance(text, str):
+            text = ""
+        return re.sub(r"\s+", "", text).strip().lower()
     return bool(norm(given)) and norm(given) == norm(answer)

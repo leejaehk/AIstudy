@@ -9,13 +9,31 @@ import sys
 
 # --- 파일 읽고 쓰기 (공통) ---------------------------------------------------
 
+# 있는데 읽지 못한 파일들. 망가졌거나(글이 깨짐) 다른 프로그램이 잠깐 잡고
+# 있었던 것이다. 이런 파일에 그대로 저장하면 빈 내용에 내 칸만 더해 덮어써서
+# 다른 사람들의 기록이 통째로 사라진다. 그래서 다시 읽힐 때까지 저장을 막는다.
+_unreadable = set()
+
+
 def load_json(path, default):
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        _unreadable.discard(path)      # 아직 없는 파일은 빈 것으로 시작해도 된다
         return default
-    return data if isinstance(data, type(default)) else default
+    except (OSError, ValueError) as err:
+        if path not in _unreadable:
+            print(f"  [!] Cannot read {os.path.basename(path)}: {err}. "
+                  f"Saving to it is blocked until it can be read again.",
+                  file=sys.stderr, flush=True)
+        _unreadable.add(path)
+        return default
+    if not isinstance(data, type(default)):
+        _unreadable.add(path)          # 모양이 다르면 망가진 것으로 본다
+        return default
+    _unreadable.discard(path)
+    return data
 
 
 class SaveError(Exception):
@@ -33,6 +51,11 @@ def save_json(path, data):
     검은 창에 이유를 남기고 SaveError 를 낸다. 예전처럼 조용히 넘어가면
     화면에는 저장된 것처럼 보이는데 실제로는 기록이 사라진다.
     """
+    if path in _unreadable:
+        print(f"  [!] Not saving {os.path.basename(path)}: the file exists but "
+              f"could not be read (would wipe other users' records).",
+              file=sys.stderr, flush=True)
+        raise SaveError(os.path.basename(path))
     spare = path + ".tmp"
     try:
         with open(spare, "w", encoding="utf-8") as f:
