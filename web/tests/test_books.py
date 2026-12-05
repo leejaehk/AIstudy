@@ -154,6 +154,155 @@ class VerifyTest(unittest.TestCase):
         self.assertTrue(c.post(f"/api/books/{book_id}/take", json={}).get_json()["verified"])
 
 
+def find_in_list(c, book_id, **params):
+    query = "&".join(f"{k}={v}" for k, v in params.items())
+    data = c.get(f"/api/books?{query}").get_json()
+    return next((b for b in data["items"] if b["id"] == book_id), None), data
+
+
+class SearchTest(unittest.TestCase):
+    def test_search_filter_sort_and_paging(self):
+        c, user, _ = H.signup(level="high")
+        add_questions(c, subject="math", n=2)
+        word = H.new_name("미분적분")
+        book_id = publish(c, subject="math", title=f"{word} 연습").get_json()["book"]["id"]
+        other, _, _ = H.signup()
+        self.assertIsNotNone(find_in_list(other, book_id, q=word)[0])
+        self.assertIsNotNone(find_in_list(other, book_id, q=user)[0])     # 아이디로도
+        self.assertIsNone(find_in_list(other, book_id, q=word + "없음")[0])
+        self.assertIsNotNone(find_in_list(other, book_id, q=word, level="high")[0])
+        self.assertIsNone(find_in_list(other, book_id, q=word, level="middle")[0])
+        self.assertIsNotNone(find_in_list(other, book_id, q=word, subject="수학")[0])
+        _, data = find_in_list(other, book_id)
+        self.assertIn("수학", data["subjects"])
+        self.assertLessEqual(len(data["items"]), 20)
+        mine, _ = find_in_list(c, book_id, view="mine")
+        self.assertIsNotNone(mine)
+
+    def test_popular_first(self):
+        a, _, _ = H.signup()
+        add_questions(a, subject="science", n=1)
+        tag = H.new_name("인기")
+        popular = publish(a, subject="science", title=f"{tag} 많이").get_json()["book"]["id"]
+        b, _, _ = H.signup()
+        add_questions(b, subject="science", n=1)
+        b.post("/api/quiz", json={"subject": "science", "question": "다른", "answer": "답"})
+        publish(b, subject="science", title=f"{tag} 적게")
+        for _ in range(2):
+            t, _, _ = H.signup()
+            t.post(f"/api/books/{popular}/take", json={})
+        items = a.get(f"/api/books?q={tag}&sort=popular").get_json()["items"]
+        self.assertEqual(items[0]["id"], popular)
+
+    def test_paging(self):
+        tag = H.new_name("페이지")
+        for who in range(2):                # 한 사람은 20개까지라 두 사람이 올린다
+            c, _, _ = H.signup()
+            for i in range(11):
+                c.post("/api/quiz", json={"subject": "korean", "question": f"p{i}",
+                                          "answer": "a"})
+                publish(c, subject="korean", title=f"{tag} {who}-{i}")
+        first = c.get(f"/api/books?q={tag}").get_json()
+        self.assertEqual((len(first["items"]), first["total"], first["has_more"]), (20, 22, True))
+        second = c.get(f"/api/books?q={tag}&offset=20").get_json()
+        self.assertEqual((len(second["items"]), second["has_more"]), (2, False))
+
+    def test_limit_per_user(self):
+        c, _, _ = H.signup()
+        for i in range(books.MAX_PER_USER):
+            c.post("/api/quiz", json={"subject": "korean", "question": f"x{i}", "answer": "a"})
+            self.assertEqual(publish(c, subject="korean", title=f"b{i}").status_code, 201)
+        c.post("/api/quiz", json={"subject": "korean", "question": "extra", "answer": "a"})
+        self.assertEqual(publish(c, subject="korean", title="넘침").status_code, 400)
+
+
+class DuplicateAndRefreshTest(unittest.TestCase):
+    def test_same_content_twice_refused(self):
+        c, _, _ = H.signup()
+        add_questions(c)
+        self.assertEqual(publish(c, title="첫 번째").status_code, 201)
+        r = publish(c, title="두 번째")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("첫 번째", r.get_json()["error"])
+
+    def test_refresh_keeps_takers(self):
+        c, user, _ = H.signup()
+        add_questions(c, n=2)
+        book_id = publish(c).get_json()["book"]["id"]
+        t, _, _ = H.signup()
+        t.post(f"/api/books/{book_id}/take", json={})
+        self.assertEqual(c.post(f"/api/books/{book_id}/refresh").status_code, 400)  # 바뀐 것 없음
+        c.post("/api/quiz", json={"subject": "english", "question": "new", "answer": "새"})
+        r = c.post(f"/api/books/{book_id}/refresh")
+        self.assertEqual(r.status_code, 200)
+        book = r.get_json()["book"]
+        self.assertEqual((book["count"], book["taken"], book["verified"]), (3, 1, True))
+        self.assertIsNotNone(book["updated_at"])
+
+    def test_only_owner_refreshes(self):
+        c, _, _ = H.signup()
+        add_questions(c)
+        book_id = publish(c).get_json()["book"]["id"]
+        other, _, _ = H.signup()
+        self.assertEqual(other.post(f"/api/books/{book_id}/refresh").status_code, 404)
+
+
+class ReportTest(unittest.TestCase):
+    def setUp(self):
+        self.author, _, _ = H.signup()
+        add_questions(self.author)
+        self.book_id = publish(self.author, title=H.new_name("신고될")).get_json()["book"]["id"]
+
+    def report(self, reason="이상해요"):
+        c, _, _ = H.signup()
+        return c, c.post(f"/api/books/{self.book_id}/report", json={"reason": reason})
+
+    def test_once_per_person_and_not_own(self):
+        c, r = self.report()
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(c.post(f"/api/books/{self.book_id}/report", json={}).status_code, 400)
+        self.assertEqual(self.author.post(f"/api/books/{self.book_id}/report",
+                                          json={}).status_code, 400)
+
+    def test_hidden_after_three_reports(self):
+        for _ in range(books.HIDE_AFTER_REPORTS - 1):
+            self.report()
+        viewer, _, _ = H.signup()
+        self.assertIsNotNone(find_in_list(viewer, self.book_id)[0])
+        _, r = self.report()
+        self.assertTrue(r.get_json()["hidden"])
+        # 다른 학생에게는 목록·미리 보기·가져오기 모두 안 됨
+        self.assertIsNone(find_in_list(viewer, self.book_id)[0])
+        self.assertEqual(viewer.get(f"/api/books/{self.book_id}").status_code, 404)
+        self.assertEqual(viewer.post(f"/api/books/{self.book_id}/take",
+                                     json={}).status_code, 404)
+        # 올린 사람은 자기 것이 숨겨진 것을 보고, 신고 수도 본다
+        mine, _ = find_in_list(self.author, self.book_id)
+        self.assertTrue(mine["hidden"])
+        self.assertEqual(mine["reports"], books.HIDE_AFTER_REPORTS)
+
+    def test_reporters_are_not_shown(self):
+        self.report("욕이 있어요")
+        mine, _ = find_in_list(self.author, self.book_id)
+        self.assertEqual(mine["report_reasons"], ["욕이 있어요"])
+        self.assertNotIn("reporters", mine)
+        viewer, _, _ = H.signup()
+        theirs, _ = find_in_list(viewer, self.book_id)
+        self.assertNotIn("reports", theirs)                 # 다른 학생은 신고 수를 모름
+
+    def test_admin_reviews(self):
+        for _ in range(books.HIDE_AFTER_REPORTS):
+            self.report()
+        student, _, _ = H.signup()
+        self.assertEqual(student.get("/api/books?view=reported").status_code, 403)
+        self.assertEqual(student.post(f"/api/books/{self.book_id}/clear-reports").status_code, 403)
+        owner = H.owner_client()
+        listed, _ = find_in_list(owner, self.book_id, view="reported")
+        self.assertIsNotNone(listed)
+        self.assertEqual(owner.post(f"/api/books/{self.book_id}/clear-reports").status_code, 200)
+        self.assertIsNotNone(find_in_list(student, self.book_id)[0])   # 다시 보인다
+
+
 class RemoveTest(unittest.TestCase):
     def setUp(self):
         self.author, _, _ = H.signup()
@@ -173,6 +322,13 @@ class RemoveTest(unittest.TestCase):
     def test_deleting_account_removes_books(self):
         self.author.delete("/api/me", json={"password": H.PASSWORD})
         self.assertIsNone(books.find(self.book_id))
+
+    def test_deleting_account_clears_taker_record(self):
+        c, user, _ = H.signup()
+        c.post(f"/api/books/{self.book_id}/take", json={})
+        self.assertIn(user, books.find(self.book_id)["takers"])
+        c.delete("/api/me", json={"password": H.PASSWORD})
+        self.assertNotIn(user, books.find(self.book_id)["takers"])
 
 
 if __name__ == "__main__":

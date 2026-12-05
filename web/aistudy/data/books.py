@@ -28,12 +28,16 @@ class Books:
     takers 는 가져간 아이디들 — 한 사람이 여러 번 가져가도 한 번만 셉니다.
     checksum 은 올릴 때 문제 내용의 지문입니다. 저장 중에 내용이 깨졌는지,
     나중에 파일이 망가졌는지 가져가기 전에 이것으로 확인합니다.
+    subject_id 는 어느 과목에서 올렸는지 — '새 문제로 바꾸기' 때 씁니다.
+    reports 는 신고 [{user, reason, at}]. 한 사람당 한 번만 셉니다.
     """
 
     MAX_TITLE = 40
     MAX_QUESTIONS = 100     # 한 권에 담을 수 있는 문제 수
     MAX_PER_USER = 20       # 한 사람이 올릴 수 있는 문제집 수
     MAX_BOOKS = 1000        # 서버 전체 문제집 수
+    HIDE_AFTER_REPORTS = 3  # 이만큼 다른 사람이 신고하면 목록에서 숨긴다
+    MAX_REASON = 100
 
     def __init__(self, path=BOOKS_PATH):
         self.path = path
@@ -51,10 +55,8 @@ class Books:
     def of(self, user):
         return [b for b in self.all() if b.get("owner") == user]
 
-    def add(self, user, title, subject_name, items, level=None, grade=None):
-        title = title.strip()[:self.MAX_TITLE] if isinstance(title, str) else ""
-        if not title:
-            raise ValueError("문제집 이름을 적어 주세요")
+    def _clean_items(self, items):
+        """내 문제에서 올릴 내용만 뽑는다. 문제가 없거나 너무 많으면 ValueError."""
         items = [{"question": i.get("question"), "answer": i.get("answer"),
                   "note": i.get("note")} for i in items
                  if i.get("question") and i.get("answer")]
@@ -63,7 +65,20 @@ class Books:
         if len(items) > self.MAX_QUESTIONS:
             raise ValueError(f"한 문제집에는 {self.MAX_QUESTIONS}문제까지 "
                              f"올릴 수 있어요")
+        return items
+
+    def add(self, user, title, subject_name, items, level=None, grade=None,
+            subject_id=None):
+        title = title.strip()[:self.MAX_TITLE] if isinstance(title, str) else ""
+        if not title:
+            raise ValueError("문제집 이름을 적어 주세요")
+        items = self._clean_items(items)
         rows = self.all()
+        same = next((b for b in rows if b.get("owner") == user
+                     and b.get("checksum") == checksum(items)), None)
+        if same:
+            raise ValueError(f"같은 문제가 이미 '{same.get('title')}' 문제집으로 "
+                             f"올라가 있어요")
         if sum(1 for b in rows if b.get("owner") == user) >= self.MAX_PER_USER:
             raise ValueError(f"문제집은 한 사람당 {self.MAX_PER_USER}개까지 "
                              f"올릴 수 있어요. 안 쓰는 것을 내려 주세요")
@@ -74,11 +89,14 @@ class Books:
             "owner": user,
             "title": title,
             "subject_name": subject_name,
+            "subject_id": subject_id,
             "level": level,
             "grade": grade,
             "items": items,
             "takers": [],
+            "reports": [],
             "created_at": datetime.datetime.now().isoformat(timespec="seconds"),
+            "updated_at": None,
             "checksum": checksum(items),
         }
         rows.insert(0, book)          # 새것이 위로
@@ -108,13 +126,81 @@ class Books:
         self._save(rows)
         return book
 
+    def replace_items(self, book_id, items):
+        """올린 사람이 문제를 새로 바꾼다 (가져간 수·신고는 그대로).
+
+        올릴 때처럼 저장한 뒤 다시 읽어 확인하고, 다르면 원래대로 돌린다.
+        """
+        items = self._clean_items(items)
+        rows = self.all()
+        book = find_by_id(rows, book_id)
+        if book is None:
+            return None
+        if book.get("checksum") == checksum(items):
+            raise ValueError("문제가 바뀐 것이 없어요")
+        old = {k: book.get(k) for k in ("items", "checksum", "updated_at")}
+        book["items"] = items
+        book["checksum"] = checksum(items)
+        book["updated_at"] = datetime.datetime.now().isoformat(timespec="seconds")
+        self._save(rows)
+
+        saved = self.find(book_id)
+        if saved is None or saved.get("items") != items or not self.verify(saved):
+            rows = self.all()
+            back = find_by_id(rows, book_id)
+            if back is not None:
+                back.update(old)
+                self._save(rows)
+            raise ValueError("바꾸는 중에 문제가 생겨서 원래대로 두었어요. 다시 해 주세요")
+        return saved
+
+    def report(self, book_id, user, reason):
+        """신고. 한 사람당 한 번만 센다. 새로 신고했으면 True."""
+        rows = self.all()
+        book = find_by_id(rows, book_id)
+        if book is None:
+            return None
+        reports = book.get("reports") or []
+        if any(r.get("user") == user for r in reports):
+            return False
+        reason = reason.strip()[:self.MAX_REASON] if isinstance(reason, str) else ""
+        reports.append({"user": user, "reason": reason or None,
+                        "at": datetime.datetime.now().isoformat(timespec="seconds")})
+        book["reports"] = reports
+        self._save(rows)
+        return True
+
+    def clear_reports(self, book_id):
+        """관리자가 확인했는데 괜찮을 때 신고를 지운다 (다시 보이게 된다)."""
+        rows = self.all()
+        book = find_by_id(rows, book_id)
+        if book is None:
+            return None
+        book["reports"] = []
+        self._save(rows)
+        return book
+
+    def is_hidden(self, book):
+        """신고가 쌓여 목록에서 숨긴 문제집인지."""
+        return len(book.get("reports") or []) >= self.HIDE_AFTER_REPORTS
+
     def remove_owner(self, user):
-        """계정을 지울 때 그 사람이 올린 문제집도 함께 지운다."""
+        """계정을 지울 때: 그 사람이 올린 문제집을 내리고, 다른 문제집의
+        '가져간 사람'·'신고한 사람' 기록에서도 그 아이디를 지운다."""
         rows = self.all()
         kept = [b for b in rows if b.get("owner") != user]
-        if len(kept) != len(rows):
+        removed = len(rows) - len(kept)
+        touched = False
+        for book in kept:
+            if user in (book.get("takers") or []):
+                book["takers"] = [t for t in book["takers"] if t != user]
+                touched = True
+            if any(r.get("user") == user for r in book.get("reports") or []):
+                book["reports"] = [r for r in book["reports"] if r.get("user") != user]
+                touched = True
+        if removed or touched:
             self._save(kept)
-        return len(rows) - len(kept)
+        return removed
 
     def mark_taken(self, book_id, user):
         rows = self.all()

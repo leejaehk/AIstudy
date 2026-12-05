@@ -730,8 +730,27 @@
           </h3>
           <p class="tiny-label books-hint">다른 학생이 올린 문제를 내 과목으로 가져와 풀 수
             있어요. 내 문제를 올리려면 과목에 들어가서 <b>문제집으로 올리기</b>를 누르세요.</p>
+          <form class="book-filter" id="book-filter">
+            <input id="book-q" type="search" maxlength="40" autocomplete="off"
+                   placeholder="이름·과목·아이디로 찾기">
+            <div class="book-filter-row">
+              <select id="book-level" aria-label="학교급"><option value="">모든 학교</option></select>
+              <select id="book-subject" aria-label="과목"><option value="">모든 과목</option></select>
+              <select id="book-sort" aria-label="정렬">
+                <option value="new">최신순</option>
+                <option value="popular">인기순</option>
+              </select>
+              <select id="book-view" aria-label="보기">
+                <option value="all">모두</option>
+                <option value="mine">내 문제집</option>
+                <option value="reported" hidden>신고된 것 (관리자)</option>
+              </select>
+            </div>
+          </form>
+          <p class="tiny-label book-total" id="book-total" hidden></p>
           <ul class="book-list" id="book-list"></ul>
           <p class="empty-note" id="book-empty" hidden>아직 올라온 문제집이 없어요.</p>
+          <button type="button" class="btn-sub book-more" id="book-more" hidden>더 보기</button>
           <p class="plan-msg" id="book-msg" hidden></p>
         </div>
       </div>

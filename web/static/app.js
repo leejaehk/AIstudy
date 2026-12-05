@@ -1279,65 +1279,126 @@ function showQuizView(view) {
    내 과목의 문제를 올리면 모든 사람이 목록에서 보고 가져가 풀 수 있다.
    가져간 문제는 복사본이라 서로 영향이 없다. 목록에는 아이디만 보인다. */
 
-async function loadBooks() {
+let bookPage = { offset: 0, items: [] };   // 지금 목록에 보이는 문제집 (더 보기로 이어 붙임)
+let bookTimer = null;
+
+/* 찾기 칸·고르기 칸에서 고른 것을 주소 뒤에 붙인다 */
+function bookQuery(offset) {
+  const params = new URLSearchParams({
+    q: $('#book-q').value.trim(),
+    level: $('#book-level').value,
+    subject: $('#book-subject').value,
+    sort: $('#book-sort').value,
+    view: $('#book-view').value,
+    offset: String(offset),
+  });
+  return `/api/books?${params}`;
+}
+
+async function loadBooks(more) {
+  const offset = more ? bookPage.items.length : 0;
   try {
-    renderBooks(await api('/api/books'));
+    const data = await api(bookQuery(offset));
+    bookPage = { offset, items: more ? bookPage.items.concat(data.items) : data.items };
+    renderBooks(data);
   } catch (err) {
     showMsg($('#book-msg'), err.message);
   }
 }
 
+/* 고르기 칸 채우기 — 고른 값은 그대로 둔다 */
+function fillBookChoices(data) {
+  const level = $('#book-level');
+  if (level.options.length === 1) {
+    data.levels.forEach((lv) => level.appendChild(new Option(lv.name, lv.key)));
+  }
+  const subject = $('#book-subject');
+  const picked = subject.value;
+  subject.length = 1;
+  data.subjects.forEach((name) => subject.appendChild(new Option(name, name)));
+  if (picked && !data.subjects.includes(picked)) subject.appendChild(new Option(picked, picked));
+  subject.value = picked;
+  $('#book-view').querySelector('option[value="reported"]').hidden = !data.is_admin;
+}
+
 function renderBooks(data) {
+  fillBookChoices(data);
   const list = $('#book-list');
   list.textContent = '';
-  $('#book-empty').hidden = data.items.length > 0;
-  data.items.forEach((book) => {
-    const li = make('li', 'card book-row' + (book.mine ? ' mine' : ''));
-    const title = make('p', 'book-title');
-    title.textContent = book.title;
-    const meta = make('p', 'book-meta');
-    meta.textContent = [
-      book.mine ? '내 문제집' : `@${book.owner}`,
-      book.subject_name, book.school, `${book.count}문제`,
-      book.taken ? `${book.taken}명이 가져감` : null,
-    ].filter(Boolean).join(' · ');
-    li.append(title, meta);
-    if (!book.verified) {
-      const bad = make('p', 'book-bad');
-      bad.textContent = '⚠️ 내용이 올릴 때와 달라졌어요(손상). 가져올 수 없어요.';
-      li.appendChild(bad);
-    }
+  const items = bookPage.items;
+  $('#book-empty').hidden = items.length > 0;
+  $('#book-empty').textContent = ($('#book-q').value || $('#book-level').value
+    || $('#book-subject').value || $('#book-view').value !== 'all')
+    ? '찾는 문제집이 없어요.' : '아직 올라온 문제집이 없어요.';
+  $('#book-total').textContent = `${data.total}개`;
+  $('#book-total').hidden = !data.total;
+  $('#book-more').hidden = !data.has_more;
+  items.forEach((book) => list.appendChild(bookRow(book, data)));
+}
 
-    const preview = make('ol', 'book-preview');
-    preview.hidden = true;
-    const tools = make('div', 'book-tools');
-    const look = make('button', 'btn-sub');
-    look.type = 'button';
-    look.textContent = '미리 보기';
-    look.addEventListener('click', () => toggleBookPreview(book, preview, look));
-    tools.appendChild(look);
-    if (!book.mine && book.verified) {
-      // 어느 과목에 넣을지 — 기본은 같은 이름 과목, 없으면 기타
-      const where = document.createElement('select');
-      where.className = 'book-where';
-      where.appendChild(new Option(`자동 (${book.subject_name || '기타'} 또는 기타)`, ''));
-      mySubjects.forEach((sub) => where.appendChild(new Option(sub.name, sub.id)));
-      const take = make('button', 'btn-sub');
-      take.type = 'button';
-      take.textContent = book.taken_by_me ? '다시 가져오기' : '가져오기';
-      take.addEventListener('click', () => takeBook(book, where.value, take));
-      tools.append(where, take);
-    }
-    if (book.mine || data.can_remove_any) {
-      const del = make('button', 'btn-sub off');
-      del.type = 'button';
-      del.textContent = '내리기';
-      del.addEventListener('click', () => removeBook(book));
-      tools.appendChild(del);
-    }
-    li.append(tools, preview);
-    list.appendChild(li);
+function bookRow(book, data) {
+  const li = make('li', 'card book-row' + (book.mine ? ' mine' : '')
+                        + (book.hidden ? ' hidden-book' : ''));
+  const title = make('p', 'book-title');
+  title.textContent = book.title;
+  const meta = make('p', 'book-meta');
+  meta.textContent = [
+    book.mine ? '내 문제집' : `@${book.owner}`,
+    book.subject_name, book.school, `${book.count}문제`,
+    book.taken ? `${book.taken}명이 가져감` : null,
+    book.updated_at ? `${book.updated_at.slice(0, 10)} 고침` : null,
+  ].filter(Boolean).join(' · ');
+  li.append(title, meta);
+
+  const notes = [];
+  if (!book.verified) notes.push('⚠️ 내용이 올릴 때와 달라졌어요(손상). 가져올 수 없어요.');
+  if (book.hidden) notes.push(`🚫 신고가 ${data.hide_after}건 넘게 쌓여 다른 사람에게는 안 보여요.`
+    + ' 관리자가 확인하고 있어요.');
+  if (book.can_manage && book.reports) {
+    notes.push(`신고 ${book.reports}건`
+      + (book.report_reasons && book.report_reasons.length
+        ? ` — ${book.report_reasons.join(' / ')}` : ''));
+  }
+  notes.forEach((text) => {
+    const p = make('p', 'book-bad');
+    p.textContent = text;
+    li.appendChild(p);
   });
+
+  const preview = make('ol', 'book-preview');
+  preview.hidden = true;
+  const tools = make('div', 'book-tools');
+  const button = (label, cls, handler) => {
+    const b = make('button', `btn-sub${cls ? ` ${cls}` : ''}`);
+    b.type = 'button';
+    b.textContent = label;
+    b.addEventListener('click', () => handler(b));
+    tools.appendChild(b);
+    return b;
+  };
+
+  button('미리 보기', '', (b) => toggleBookPreview(book, preview, b));
+  if (!book.mine && book.verified && !book.hidden) {
+    // 어느 과목에 넣을지 — 기본은 같은 이름 과목, 없으면 기타
+    const where = document.createElement('select');
+    where.className = 'book-where';
+    where.appendChild(new Option(`자동 (${book.subject_name || '기타'} 또는 기타)`, ''));
+    mySubjects.forEach((sub) => where.appendChild(new Option(sub.name, sub.id)));
+    tools.appendChild(where);
+    button(book.taken_by_me ? '다시 가져오기' : '가져오기', '',
+           (b) => takeBook(book, where.value, b));
+  }
+  if (book.mine) button('새 문제로 바꾸기', '', (b) => refreshBook(book, preview, b));
+  if (!book.mine && !book.reported_by_me) button('신고', 'off', () => reportBook(book));
+  if (!book.mine && book.reported_by_me) {
+    const done = make('span', 'tiny-label');
+    done.textContent = '신고함';
+    tools.appendChild(done);
+  }
+  if (data.is_admin && book.reports) button('신고 지우기', '', () => clearBookReports(book));
+  if (book.can_manage) button('내리기', 'off', () => removeBook(book));
+  li.append(tools, preview);
+  return li;
 }
 
 /* 문제 목록을 '1. 문제 → 정답 (해설)' 으로 채운다 */
@@ -1372,11 +1433,11 @@ async function takeBook(book, subject, button) {
   try {
     const data = await api(`/api/books/${book.id}/take`, 'POST',
                            subject ? { subject } : {});
-    renderBooks(data);
     let msg = `'${data.subject.name}'에 ${data.added}문제를 넣었어요.`;
     if (data.duplicate) msg += ` 이미 있던 ${data.duplicate}문제는 건너뛰었어요.`;
     if (data.no_room) msg += ` 자리가 모자라 ${data.no_room}문제는 넣지 못했어요.`;
     if (data.verified) msg += ' ✓ 빠짐없이 들어간 것을 확인했어요.';
+    await loadBooks();
     showMsg($('#book-msg'), msg);
     await loadQuiz(true);           // 과목별 문제 수를 새로 센다
   } catch (err) {
@@ -1386,19 +1447,73 @@ async function takeBook(book, subject, button) {
   }
 }
 
+async function refreshBook(book, preview, button) {
+  const msg = `'${book.title}' 문제집을 지금 '${book.subject_name}' 과목의 문제로 바꿀까요?\n\n`
+    + '가져간 사람 수는 그대로예요. 이미 가져간 사람의 문제는 바뀌지 않아요.';
+  if (!window.confirm(msg)) return;
+  button.disabled = true;
+  try {
+    const data = await api(`/api/books/${book.id}/refresh`, 'POST');
+    await loadBooks();
+    showMsg($('#book-msg'), `'${data.book.title}' 문제집을 ${data.book.count}문제로 바꿨어요. `
+      + (data.book.verified ? '✓ 저장된 내용을 다시 읽어 확인했어요.' : ''));
+  } catch (err) {
+    showMsg($('#book-msg'), err.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function reportBook(book) {
+  const reason = window.prompt(
+    `'${book.title}' 문제집을 신고할까요?\n까닭을 적어 주세요 (안 적어도 돼요).`
+    + `\n\n여러 사람이 신고하면 관리자가 확인할 때까지 목록에서 숨겨져요.`, '');
+  if (reason === null) return;        // 취소
+  try {
+    const data = await api(`/api/books/${book.id}/report`, 'POST', { reason });
+    await loadBooks();
+    showMsg($('#book-msg'), data.hidden
+      ? '신고했어요. 신고가 쌓여 관리자가 확인할 때까지 숨겨져요.'
+      : '신고했어요. 관리자가 확인할게요.');
+  } catch (err) {
+    showMsg($('#book-msg'), err.message);
+  }
+}
+
+async function clearBookReports(book) {
+  if (!window.confirm(`'${book.title}' 문제집의 신고를 지울까요?\n문제가 없으면 다시 모두에게 보여요.`)) return;
+  try {
+    await api(`/api/books/${book.id}/clear-reports`, 'POST');
+    await loadBooks();
+    showMsg($('#book-msg'), '신고를 지웠어요');
+  } catch (err) {
+    showMsg($('#book-msg'), err.message);
+  }
+}
+
 async function removeBook(book) {
   const msg = `'${book.title}' 문제집을 내릴까요?\n\n`
     + '이미 가져간 사람의 문제는 그대로 남아요.';
   if (!window.confirm(msg)) return;
   try {
-    renderBooks(await api(`/api/books/${book.id}`, 'DELETE'));
+    await api(`/api/books/${book.id}`, 'DELETE');
+    await loadBooks();
     showMsg($('#book-msg'), '문제집을 내렸어요');
   } catch (err) {
     showMsg($('#book-msg'), err.message);
   }
 }
 
-on('#books-refresh', 'click', loadBooks);
+on('#books-refresh', 'click', () => loadBooks());
+on('#book-more', 'click', () => loadBooks(true));
+on('#book-filter', 'submit', (e) => { e.preventDefault(); loadBooks(); });
+['#book-level', '#book-subject', '#book-sort', '#book-view'].forEach((sel) => {
+  on(sel, 'change', () => loadBooks());
+});
+on('#book-q', 'input', () => {        // 글자를 칠 때마다가 아니라 잠깐 멈추면 찾는다
+  clearTimeout(bookTimer);
+  bookTimer = setTimeout(() => loadBooks(), 300);
+});
 
 on('#book-form', 'submit', async (e) => {
   e.preventDefault();
