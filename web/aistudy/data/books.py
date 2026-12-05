@@ -2,10 +2,18 @@
 """공개 문제집 — 내가 만든 문제를 올려 두면 다른 학생이 가져가 풀 수 있다"""
 
 import datetime
+import hashlib
+import json
 import uuid
 
 from aistudy.config import BOOKS_PATH
 from aistudy.storage import find_by_id, load_json, save_json
+
+
+def checksum(items):
+    """문제 내용의 지문. 한 글자라도 달라지면 값이 바뀐다."""
+    text = json.dumps(items, ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 class Books:
@@ -18,6 +26,8 @@ class Books:
     누가 몇 번 풀었는지 같은 개인 기록은 담지 않습니다. 올린 뒤에 내 문제를
     고쳐도 문제집은 바뀌지 않습니다 (다시 올리면 됩니다).
     takers 는 가져간 아이디들 — 한 사람이 여러 번 가져가도 한 번만 셉니다.
+    checksum 은 올릴 때 문제 내용의 지문입니다. 저장 중에 내용이 깨졌는지,
+    나중에 파일이 망가졌는지 가져가기 전에 이것으로 확인합니다.
     """
 
     MAX_TITLE = 40
@@ -69,10 +79,25 @@ class Books:
             "items": items,
             "takers": [],
             "created_at": datetime.datetime.now().isoformat(timespec="seconds"),
+            "checksum": checksum(items),
         }
         rows.insert(0, book)          # 새것이 위로
         self._save(rows)
-        return book
+
+        # 저장한 뒤 파일에서 다시 읽어 원본과 하나하나 비교한다. 다르면 올린
+        # 것을 거두고 알린다 (반쯤 깨진 문제집이 남지 않게).
+        saved = self.find(book["id"])
+        if saved is None or saved.get("items") != items or not self.verify(saved):
+            self.remove(book["id"])
+            raise ValueError("올리는 중에 문제가 생겨서 취소했어요. 다시 올려 주세요")
+        return saved
+
+    @staticmethod
+    def verify(book):
+        """문제집 내용이 올릴 때와 같은지 (지문 비교)."""
+        if not book.get("checksum"):
+            return False
+        return checksum(book.get("items") or []) == book["checksum"]
 
     def remove(self, book_id):
         rows = self.all()

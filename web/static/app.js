@@ -1269,6 +1269,10 @@ function showQuizView(view) {
   $('#find-form').hidden = 풀이중;
   if (풀이중) $('#find-result').hidden = true;
   if (view === 'subjects') loadBooks();     // 과목 고르는 화면 아래 공개 문제집
+  if (view === 'subjects') {                // 다른 과목에 들어갈 때 지난 확인 목록을 치운다
+    $('#book-preview').hidden = true;
+    showMsg($('#book-form-msg'), '');
+  }
 }
 
 /* ── 공개 문제집 ───────────────────────────────────────────
@@ -1298,9 +1302,21 @@ function renderBooks(data) {
       book.taken ? `${book.taken}명이 가져감` : null,
     ].filter(Boolean).join(' · ');
     li.append(title, meta);
+    if (!book.verified) {
+      const bad = make('p', 'book-bad');
+      bad.textContent = '⚠️ 내용이 올릴 때와 달라졌어요(손상). 가져올 수 없어요.';
+      li.appendChild(bad);
+    }
 
+    const preview = make('ol', 'book-preview');
+    preview.hidden = true;
     const tools = make('div', 'book-tools');
-    if (!book.mine) {
+    const look = make('button', 'btn-sub');
+    look.type = 'button';
+    look.textContent = '미리 보기';
+    look.addEventListener('click', () => toggleBookPreview(book, preview, look));
+    tools.appendChild(look);
+    if (!book.mine && book.verified) {
       // 어느 과목에 넣을지 — 기본은 같은 이름 과목, 없으면 기타
       const where = document.createElement('select');
       where.className = 'book-where';
@@ -1319,9 +1335,36 @@ function renderBooks(data) {
       del.addEventListener('click', () => removeBook(book));
       tools.appendChild(del);
     }
-    li.appendChild(tools);
+    li.append(tools, preview);
     list.appendChild(li);
   });
+}
+
+/* 문제 목록을 '1. 문제 → 정답 (해설)' 으로 채운다 */
+function fillBookPreview(box, items) {
+  box.textContent = '';
+  items.forEach((item) => {
+    const li = document.createElement('li');
+    li.textContent = `${item.question} → ${item.answer}`
+      + (item.note ? ` (${item.note})` : '');
+    box.appendChild(li);
+  });
+  box.hidden = false;
+}
+
+async function toggleBookPreview(book, box, button) {
+  if (!box.hidden) {
+    box.hidden = true;
+    button.textContent = '미리 보기';
+    return;
+  }
+  try {
+    const data = await api(`/api/books/${book.id}`);
+    fillBookPreview(box, data.items);
+    button.textContent = '접기';
+  } catch (err) {
+    showMsg($('#book-msg'), err.message);
+  }
 }
 
 async function takeBook(book, subject, button) {
@@ -1333,6 +1376,7 @@ async function takeBook(book, subject, button) {
     let msg = `'${data.subject.name}'에 ${data.added}문제를 넣었어요.`;
     if (data.duplicate) msg += ` 이미 있던 ${data.duplicate}문제는 건너뛰었어요.`;
     if (data.no_room) msg += ` 자리가 모자라 ${data.no_room}문제는 넣지 못했어요.`;
+    if (data.verified) msg += ' ✓ 빠짐없이 들어간 것을 확인했어요.';
     showMsg($('#book-msg'), msg);
     await loadQuiz(true);           // 과목별 문제 수를 새로 센다
   } catch (err) {
@@ -1367,7 +1411,9 @@ on('#book-form', 'submit', async (e) => {
     $('#book-form').reset();
     showMsg($('#book-form-msg'),
       `'${data.book.title}' 문제집을 올렸어요 (${data.book.count}문제). `
-      + '과목 선택 화면 아래 공개 문제집에서 볼 수 있어요.');
+      + (data.book.verified ? '✓ 저장된 내용을 다시 읽어 원본과 같은 것을 확인했어요. ' : '')
+      + '아래에서 올라간 문제를 눈으로도 확인해 보세요.');
+    fillBookPreview($('#book-preview'), data.book.items);
   } catch (err) {
     showMsg($('#book-form-msg'), err.message);
   } finally {

@@ -103,6 +103,57 @@ class TakeTest(unittest.TestCase):
         self.assertEqual(r.get_json()["subject"]["name"], "기타")
 
 
+class VerifyTest(unittest.TestCase):
+    def setUp(self):
+        self.author, _, _ = H.signup()
+        add_questions(self.author)
+
+    def test_publish_returns_what_was_saved(self):
+        book = publish(self.author).get_json()["book"]
+        self.assertTrue(book["verified"])
+        self.assertEqual([i["question"] for i in book["items"]],
+                         ["word0", "word1", "word2"])
+
+    def test_preview(self):
+        book_id = publish(self.author).get_json()["book"]["id"]
+        c, _, _ = H.signup()
+        data = c.get(f"/api/books/{book_id}").get_json()
+        self.assertEqual(len(data["items"]), 3)
+        self.assertEqual(data["items"][0]["answer"], "단어0")
+
+    def test_save_that_comes_back_different_is_cancelled(self):
+        from unittest import mock
+        real_find = books.find
+
+        def broken_find(book_id):          # 저장 뒤 다시 읽으니 한 글자가 달라졌다
+            book = real_find(book_id)
+            if book:
+                book["items"][0]["answer"] = "깨짐"
+            return book
+        with mock.patch.object(books, "find", broken_find):
+            r = publish(self.author, title="깨질 문제집")
+        self.assertEqual(r.status_code, 400)
+        self.assertFalse([b for b in books.all() if b["title"] == "깨질 문제집"])
+
+    def test_damaged_book_cannot_be_taken(self):
+        book_id = publish(self.author).get_json()["book"]["id"]
+        rows = books.all()
+        next(b for b in rows if b["id"] == book_id)["items"][0]["answer"] = "변조"
+        books._save(rows)
+        c, user, _ = H.signup()
+        listed = next(b for b in c.get("/api/books").get_json()["items"]
+                      if b["id"] == book_id)
+        self.assertFalse(listed["verified"])
+        r = c.post(f"/api/books/{book_id}/take", json={})
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(quiz.all(user), [])
+
+    def test_take_reports_verified(self):
+        book_id = publish(self.author).get_json()["book"]["id"]
+        c, _, _ = H.signup()
+        self.assertTrue(c.post(f"/api/books/{book_id}/take", json={}).get_json()["verified"])
+
+
 class RemoveTest(unittest.TestCase):
     def setUp(self):
         self.author, _, _ = H.signup()

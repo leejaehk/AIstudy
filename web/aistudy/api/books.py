@@ -34,7 +34,15 @@ def book_summary(book, viewer):
         "taken_by_me": viewer in takers,
         "mine": book.get("owner") == viewer,
         "created_at": book.get("created_at"),
+        "verified": books.verify(book),     # 올릴 때와 내용이 같은지
     }
+
+
+def book_detail(book, viewer):
+    """미리 보기 — 요약에 문제 목록까지 담는다."""
+    return {**book_summary(book, viewer),
+            "items": [{"question": i.get("question"), "answer": i.get("answer"),
+                       "note": i.get("note")} for i in book.get("items") or []]}
 
 
 def books_payload(user):
@@ -68,8 +76,18 @@ def post_book(user):
     except ValueError as err:
         return jsonify({"error": str(err)}), 400
     data = books_payload(user)
-    data["book"] = book_summary(book, user)
+    data["book"] = book_detail(book, user)   # 올라간 문제를 화면에서 다시 확인한다
     return jsonify(data), 201
+
+
+@app.get("/api/books/<book_id>")
+@login_required
+def get_book(user, book_id):
+    """문제집 미리 보기 (가져가기 전에, 또는 올린 뒤에 내용을 확인한다)."""
+    book = books.find(book_id)
+    if not book:
+        return jsonify({"error": "없는 문제집입니다"}), 404
+    return jsonify(book_detail(book, user))
 
 
 @app.post("/api/books/<book_id>/take")
@@ -84,6 +102,9 @@ def post_book_take(user, book_id):
         return jsonify({"error": "없는 문제집입니다"}), 404
     if book.get("owner") == user:
         return jsonify({"error": "내가 올린 문제집이에요"}), 400
+    if not books.verify(book):
+        return jsonify({"error": "이 문제집은 내용이 올릴 때와 달라졌어요(손상). "
+                                 "올린 사람에게 다시 올려 달라고 해 주세요"}), 409
 
     body = json_body()
     mine = subjects.all(user, (users.get(user) or {}).get("level"))
@@ -102,8 +123,20 @@ def post_book_take(user, book_id):
             return jsonify({"error": str(err)}), 400
 
     row = users.get(user) or {}
-    added, dup, full = quiz.add_many(user, target["id"], book.get("items") or [],
+    items = book.get("items") or []
+    added, dup, full = quiz.add_many(user, target["id"], items,
                                      row.get("level"), row.get("grade"))
+
+    # 넣은 뒤 내 문제를 다시 읽어, 문제집의 문제가 빠짐없이 들어갔는지 본다.
+    # 자리가 모자라 못 넣은 것(full)만큼만 빠져 있어야 정상이다.
+    have = {(i.get("question"), i.get("answer")) for i in quiz.all(user)}
+    cut = quiz.MAX_LEN
+    missing = sum(1 for i in items
+                  if ((i.get("question") or "")[:cut], (i.get("answer") or "")[:cut])
+                  not in have)
+    if missing != full:
+        return jsonify({"error": "가져오는 중에 문제가 생겼어요. 다시 가져와 "
+                                 "주세요"}), 409
     if added:
         books.mark_taken(book_id, user)
         stats.add(user, made=added)
@@ -112,7 +145,7 @@ def post_book_take(user, book_id):
                                  "안 쓰는 문제를 지워 주세요"}), 400
 
     data = books_payload(user)
-    data.update(added=added, duplicate=dup, no_room=full,
+    data.update(added=added, duplicate=dup, no_room=full, verified=True,
                 subject={"id": target["id"], "name": target["name"]})
     return jsonify(data)
 

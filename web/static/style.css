@@ -1451,6 +1451,10 @@ button.tier-chip { border: 0; cursor: pointer; font-family: inherit; }
 .book-where { max-width: 100%; font-size: 13px; padding: 6px 8px; border-radius: 8px;
               border: 1px solid var(--card-line); background: transparent; color: inherit; }
 #books-box .empty-note, #books-box .plan-msg { margin-left: 24px; margin-right: 24px; }
+.book-bad { margin: 0; font-size: 12.5px; font-weight: 700; color: #b91c1c; }
+.book-preview { margin: 4px 0 0; padding-left: 22px; display: grid; gap: 4px;
+                font-size: 13px; line-height: 1.5; color: var(--ink-deep);
+                max-height: 260px; overflow-y: auto; word-break: break-word; }
 
 /* 처음 관리 PIN 경고 (홈 맨 위) */
 .pin-warn { margin: 16px 24px 0; padding: 16px 18px; display: grid; gap: 8px;
