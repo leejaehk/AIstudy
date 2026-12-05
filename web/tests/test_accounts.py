@@ -62,6 +62,33 @@ class LoginLockTest(unittest.TestCase):
         self.assertEqual(r.status_code, 429)
 
 
+class LockFileTest(unittest.TestCase):
+    def test_lock_survives_server_restart(self):
+        _, user, _ = H.signup()
+        c = H.client()
+        for _ in range(5):
+            c.post("/api/login", environ_base=H.PHONE,
+                   json={"username": user, "password": "nope"})
+        # 서버를 새로 켠 것처럼 다른 프로그램에서 같은 자료 폴더로 로그인해 본다
+        code = ("import app; c = app.app.test_client(); "
+                f"r = c.post('/api/login', environ_base={{'REMOTE_ADDR': '192.168.0.10'}}, "
+                f"json={{'username': '{user}', 'password': '{H.PASSWORD}'}}); "
+                "print(r.status_code)")
+        out = subprocess.run([sys.executable, "-c", code], cwd=H.WEB_DIR,
+                             env=dict(os.environ), capture_output=True, text=True)
+        self.assertEqual(out.stdout.strip().splitlines()[-1], "429", out.stderr[-500:])
+
+    def test_old_records_are_cleaned(self):
+        import time
+        from aistudy.data.locks import FailBook
+        book = FailBook("find")
+        book["old-address"] = (3, time.time() - 1)     # 이미 풀린 기록
+        book["new-address"] = (1, time.time() + 60)
+        self.assertEqual(book.get("old-address"), (0, 0))
+        self.assertEqual(book.get("new-address")[0], 1)
+        book.clear()
+
+
 class SessionTest(unittest.TestCase):
     def test_password_change_logs_out_other_devices(self):
         me, user, _ = H.signup()
@@ -164,6 +191,32 @@ class OwnerAndAdminTest(unittest.TestCase):
         self.assertEqual(r.status_code, 429)
         _, r = H.login(H.OWNER, ip=H.PC, pin=H.OWNER_PIN)
         self.assertEqual(r.status_code, 200)
+
+
+class MailTestDoesNotBlockTest(unittest.TestCase):
+    def test_others_are_served_while_mail_is_slow(self):
+        import threading
+        import time
+        from unittest import mock
+        from aistudy.api import owner as owner_api
+        owner = H.owner_client()
+
+        def slow_send(*args, **kwargs):              # 메일 서버가 아주 느린 경우
+            time.sleep(2)
+        took = {}
+
+        def ping():
+            start = time.time()
+            H.client().get("/api/ping")
+            took["ping"] = time.time() - start
+        with mock.patch.object(owner_api, "send_mail", slow_send):
+            mail = threading.Thread(
+                target=lambda: owner.post("/api/owner/mail/test", environ_base=H.PC))
+            mail.start()
+            time.sleep(0.3)                          # 메일을 보내는 중에
+            ping()                                   # 다른 사람이 요청한다
+            mail.join()
+        self.assertLess(took["ping"], 1.0)
 
 
 class BrokenDateTest(unittest.TestCase):

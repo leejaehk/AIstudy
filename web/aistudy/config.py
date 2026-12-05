@@ -185,6 +185,7 @@ STATS_PATH = os.path.join(DATA_DIR, "stats.json")         # 날짜별 공부 기
 # 있으므로 GitHub에 올리지 않고(.gitignore), 백업에도 넣지 않습니다.
 MAIL_PATH = os.path.join(DATA_DIR, "mail.json")
 BOOKS_PATH = os.path.join(DATA_DIR, "books.json")         # 공개 문제집
+LOCKS_PATH = os.path.join(DATA_DIR, "locks.json")         # 로그인 잠금 기록
 
 # 자동 백업: 하루에 한 번, backup/2026-11-28/ 처럼 날짜별 폴더에 복사해 둔다.
 BACKUP_DIR = os.path.join(DATA_DIR, "backup")

@@ -4,13 +4,14 @@
 from flask import jsonify
 
 from aistudy.data.accounts import school_label
-from aistudy.mailer import mail_public, save_mail, send_mail
+from aistudy.mailer import load_mail, mail_public, save_mail, send_mail
 from aistudy.server import (
     app,
     from_this_pc,
     is_server_owner,
     json_body,
     owner_required,
+    release_lock_early,
 )
 from aistudy.stores import users
 
@@ -125,10 +126,14 @@ def post_owner_mail_test(user):
     """설정이 맞는지 시험 메일을 한 통 보낸다 (기다렸다가 결과를 알려 준다)."""
     if not from_this_pc():
         return jsonify({"error": PC_ONLY}), 403
+    conf = load_mail()          # 설정은 차례를 놓기 전에 읽어 둔다
+    # 메일 서버가 늦으면 15초까지 걸릴 수 있다. 그동안 다른 사람들이 기다리지
+    # 않게 차례를 먼저 놓는다 (이 뒤로는 기록을 고치지 않는다).
+    release_lock_early()
     try:
         send_mail("시험 메일", "보안 알림 메일이 잘 도착했습니다.\n\n"
                   "서버장·관리자 계정 로그인을 서버 PC가 아닌 기기에서 "
-                  "여러 번 틀리면 이 주소로 알려 드립니다.")
+                  "여러 번 틀리면 이 주소로 알려 드립니다.", conf)
     except Exception as err:   # 메일 서버가 거절하거나 연결이 안 되면
         return jsonify({"error": f"보내지 못했어요: {err}"}), 400
     return jsonify({"ok": True})

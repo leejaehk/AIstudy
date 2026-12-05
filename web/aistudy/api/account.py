@@ -22,6 +22,7 @@ from aistudy.config import (
     USAGE_PATH,
 )
 from aistudy.data.accounts import school_label
+from aistudy.data.locks import FailBook
 from aistudy.mailer import alert_login_failures
 from aistudy.server import (
     ADMIN_ONLY_HERE,
@@ -222,7 +223,7 @@ LOGIN_MAX_TRIES = 5
 LOGIN_LOCK_SECONDS = 300
 STRICT_MAX_TRIES = 3
 STRICT_LOCK_SECONDS = 1800
-_login_fails = {}
+_login_fails = FailBook("login")   # 파일에 남는다 (data/locks.py)
 
 
 def login_rule(username):
@@ -241,7 +242,7 @@ def login_failed(username, key, tries, max_tries, lock_seconds, what):
     잠금 한 번에 한 통이다.
     """
     tries += 1
-    _login_fails[key] = (tries, time.monotonic() + lock_seconds)
+    _login_fails[key] = (tries, time.time() + lock_seconds)
     if tries == max_tries and is_protected(username) and not from_this_pc():
         alert_login_failures(
             username,
@@ -264,7 +265,7 @@ def post_login():
     key, max_tries, lock_seconds = login_rule(username)
 
     tries, until = _login_fails.get(key, (0, 0))
-    left = int(until - time.monotonic())
+    left = int(until - time.time())
     if tries >= max_tries and left > 0:
         return jsonify({"error": f"여러 번 틀렸습니다. {(left + 59) // 60}분 "
                                  f"뒤에 다시 시도해 주세요"}), 429
@@ -343,13 +344,13 @@ def post_logout():
 # 생년월일을 찍어서 맞히려는 시도를 막는다 {아이디: [실패횟수, 풀리는 시각]}
 RESET_MAX_TRIES = 5
 RESET_LOCK_SECONDS = 600
-_reset_fails = {}
+_reset_fails = FailBook("reset")
 
 
 def reset_locked_for(username):
     """아직 잠겨 있으면 남은 초, 아니면 0."""
     tries, until = _reset_fails.get(username, (0, 0))
-    left = until - time.monotonic()
+    left = until - time.time()
     return int(left) if tries >= RESET_MAX_TRIES and left > 0 else 0
 
 
@@ -375,7 +376,7 @@ def post_reset_password():
 
     if not users.check_birth(username, body.get("birth")):
         tries = _reset_fails.get(username, (0, 0))[0] + 1
-        _reset_fails[username] = (tries, time.monotonic() + RESET_LOCK_SECONDS)
+        _reset_fails[username] = (tries, time.time() + RESET_LOCK_SECONDS)
         return jsonify({"error": "아이디 또는 생년월일이 맞지 않습니다"}), 401
 
     users.set_temp_password(username)
@@ -386,7 +387,7 @@ def post_reset_password():
 
 
 # 이름과 생년월일을 바꿔 가며 찍어 보는 것을 막는다 {접속 주소: [실패횟수, 풀리는 시각]}
-_find_fails = {}
+_find_fails = FailBook("find")
 
 
 def mask_id(username):
@@ -402,7 +403,7 @@ def post_find_id():
     """아이디를 잊었을 때: 이름 + 생년월일이 맞으면 일부를 가려서 알려 준다."""
     who = request.remote_addr
     tries, until = _find_fails.get(who, (0, 0))
-    left = int(until - time.monotonic())
+    left = int(until - time.time())
     if tries >= RESET_MAX_TRIES and left > 0:
         return jsonify({"error": f"여러 번 틀렸습니다. {(left + 59) // 60}분 뒤에 "
                                  f"다시 시도해 주세요"}), 429
@@ -412,7 +413,7 @@ def post_find_id():
     name = text_field(body, "name")
     found = users.find_ids(name, str(body.get("birth") or ""))
     if not found:
-        _find_fails[who] = (tries + 1, time.monotonic() + RESET_LOCK_SECONDS)
+        _find_fails[who] = (tries + 1, time.time() + RESET_LOCK_SECONDS)
         return jsonify({"error": "이름과 생년월일이 맞는 계정이 없습니다"}), 404
 
     _find_fails.pop(who, None)

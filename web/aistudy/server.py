@@ -217,6 +217,17 @@ def hold_lock():
     g.holding_lock = True
 
 
+def release_lock_early():
+    """이 요청이 더는 기록을 고치지 않을 때 차례를 미리 놓는다.
+
+    메일 보내기처럼 오래 걸릴 수 있는 일을 하기 전에 부른다. 그러면 그동안
+    다른 사람의 요청이 기다리지 않는다. 놓은 뒤에는 파일을 고치면 안 된다.
+    """
+    if getattr(g, "holding_lock", False):
+        g.holding_lock = False
+        _one_at_a_time.release()
+
+
 @app.teardown_request
 def free_lock(err=None):
     if getattr(g, "holding_lock", False):
