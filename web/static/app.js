@@ -1268,7 +1268,112 @@ function showQuizView(view) {
   const 풀이중 = view === 'play';
   $('#find-form').hidden = 풀이중;
   if (풀이중) $('#find-result').hidden = true;
+  if (view === 'subjects') loadBooks();     // 과목 고르는 화면 아래 공개 문제집
 }
+
+/* ── 공개 문제집 ───────────────────────────────────────────
+   내 과목의 문제를 올리면 모든 사람이 목록에서 보고 가져가 풀 수 있다.
+   가져간 문제는 복사본이라 서로 영향이 없다. 목록에는 아이디만 보인다. */
+
+async function loadBooks() {
+  try {
+    renderBooks(await api('/api/books'));
+  } catch (err) {
+    showMsg($('#book-msg'), err.message);
+  }
+}
+
+function renderBooks(data) {
+  const list = $('#book-list');
+  list.textContent = '';
+  $('#book-empty').hidden = data.items.length > 0;
+  data.items.forEach((book) => {
+    const li = make('li', 'card book-row' + (book.mine ? ' mine' : ''));
+    const title = make('p', 'book-title');
+    title.textContent = book.title;
+    const meta = make('p', 'book-meta');
+    meta.textContent = [
+      book.mine ? '내 문제집' : `@${book.owner}`,
+      book.subject_name, book.school, `${book.count}문제`,
+      book.taken ? `${book.taken}명이 가져감` : null,
+    ].filter(Boolean).join(' · ');
+    li.append(title, meta);
+
+    const tools = make('div', 'book-tools');
+    if (!book.mine) {
+      // 어느 과목에 넣을지 — 기본은 같은 이름 과목, 없으면 기타
+      const where = document.createElement('select');
+      where.className = 'book-where';
+      where.appendChild(new Option(`자동 (${book.subject_name || '기타'} 또는 기타)`, ''));
+      mySubjects.forEach((sub) => where.appendChild(new Option(sub.name, sub.id)));
+      const take = make('button', 'btn-sub');
+      take.type = 'button';
+      take.textContent = book.taken_by_me ? '다시 가져오기' : '가져오기';
+      take.addEventListener('click', () => takeBook(book, where.value, take));
+      tools.append(where, take);
+    }
+    if (book.mine || data.can_remove_any) {
+      const del = make('button', 'btn-sub off');
+      del.type = 'button';
+      del.textContent = '내리기';
+      del.addEventListener('click', () => removeBook(book));
+      tools.appendChild(del);
+    }
+    li.appendChild(tools);
+    list.appendChild(li);
+  });
+}
+
+async function takeBook(book, subject, button) {
+  button.disabled = true;
+  try {
+    const data = await api(`/api/books/${book.id}/take`, 'POST',
+                           subject ? { subject } : {});
+    renderBooks(data);
+    let msg = `'${data.subject.name}'에 ${data.added}문제를 넣었어요.`;
+    if (data.duplicate) msg += ` 이미 있던 ${data.duplicate}문제는 건너뛰었어요.`;
+    if (data.no_room) msg += ` 자리가 모자라 ${data.no_room}문제는 넣지 못했어요.`;
+    showMsg($('#book-msg'), msg);
+    await loadQuiz(true);           // 과목별 문제 수를 새로 센다
+  } catch (err) {
+    showMsg($('#book-msg'), err.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function removeBook(book) {
+  const msg = `'${book.title}' 문제집을 내릴까요?\n\n`
+    + '이미 가져간 사람의 문제는 그대로 남아요.';
+  if (!window.confirm(msg)) return;
+  try {
+    renderBooks(await api(`/api/books/${book.id}`, 'DELETE'));
+    showMsg($('#book-msg'), '문제집을 내렸어요');
+  } catch (err) {
+    showMsg($('#book-msg'), err.message);
+  }
+}
+
+on('#books-refresh', 'click', loadBooks);
+
+on('#book-form', 'submit', async (e) => {
+  e.preventDefault();
+  const btn = e.target.querySelector('button[type="submit"]');
+  btn.disabled = true;
+  try {
+    const data = await api('/api/books', 'POST', {
+      subject: currentSubject, title: $('#book-title').value.trim(),
+    });
+    $('#book-form').reset();
+    showMsg($('#book-form-msg'),
+      `'${data.book.title}' 문제집을 올렸어요 (${data.book.count}문제). `
+      + '과목 선택 화면 아래 공개 문제집에서 볼 수 있어요.');
+  } catch (err) {
+    showMsg($('#book-form-msg'), err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 function showQuizHome() {
   showQuizView(currentSubject ? 'home' : 'subjects');

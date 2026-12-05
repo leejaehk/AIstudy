@@ -40,6 +40,7 @@ from aistudy.limits import *  # noqa: F401,F403
 from aistudy.api.usage import *  # noqa: F401,F403
 from aistudy.api.asks import *  # noqa: F401,F403
 from aistudy.api.quiz import *  # noqa: F401,F403
+from aistudy.api.books import *  # noqa: F401,F403
 from aistudy.api.stats import *  # noqa: F401,F403
 from aistudy.api.plans import *  # noqa: F401,F403
 from aistudy.api.planner import *  # noqa: F401,F403

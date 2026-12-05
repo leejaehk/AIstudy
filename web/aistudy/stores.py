@@ -4,6 +4,7 @@
 
 from aistudy.data.accounts import Users
 from aistudy.data.asks import Asks
+from aistudy.data.books import Books
 from aistudy.data.payments import Payments
 from aistudy.data.plans import Plans
 from aistudy.data.quiz import Quiz
@@ -25,3 +26,4 @@ asks = Asks()
 subjects = Subjects()
 payments = Payments()
 stats = Stats()
+books = Books()

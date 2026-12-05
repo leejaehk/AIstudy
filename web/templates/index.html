@@ -722,6 +722,18 @@
           <button class="btn-sub done-edit" id="done-subjects" type="button">
             편집 끝내기</button>
         </div>
+
+        <!-- 공개 문제집: 다른 사람이 올린 문제를 가져와 푼다 -->
+        <div id="books-box">
+          <h3 class="section-label">공개 문제집
+            <button type="button" class="link-btn" id="books-refresh">새로고침</button>
+          </h3>
+          <p class="tiny-label books-hint">다른 학생이 올린 문제를 내 과목으로 가져와 풀 수
+            있어요. 내 문제를 올리려면 과목에 들어가서 <b>문제집으로 올리기</b>를 누르세요.</p>
+          <ul class="book-list" id="book-list"></ul>
+          <p class="empty-note" id="book-empty" hidden>아직 올라온 문제집이 없어요.</p>
+          <p class="plan-msg" id="book-msg" hidden></p>
+        </div>
       </div>
 
       <!-- 목록 / 문제 추가 -->
@@ -764,6 +776,19 @@
             <button class="btn-sub" id="bulk-add" type="submit">한 번에 넣기</button>
             <p class="plan-msg" id="bulk-msg" hidden></p>
             <ul class="bulk-bad" id="bulk-bad" hidden></ul>
+          </form>
+        </details>
+
+        <details class="card add-quiz" id="book-share-box">
+          <summary>문제집으로 올리기</summary>
+          <form class="exam-body" id="book-form">
+            <p class="tiny-label">이 과목의 문제(정답·해설 포함)를 공개 문제집으로 올려요.
+              앱을 쓰는 모든 사람이 볼 수 있고, 목록에는 내 <b>아이디</b>가 보여요.
+              내가 몇 번 틀렸는지 같은 기록은 올라가지 않아요.</p>
+            <input id="book-title" type="text" maxlength="40" required
+                   placeholder="문제집 이름 (예: 중1 영어 단어 1단원)" autocomplete="off">
+            <button class="btn-sub" type="submit">올리기</button>
+            <p class="plan-msg" id="book-form-msg" hidden></p>
           </form>
         </details>
 

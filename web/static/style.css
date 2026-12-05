@@ -1439,6 +1439,19 @@ button.tier-chip { border: 0; cursor: pointer; font-family: inherit; }
 .mail-more[open] summary { margin-bottom: 12px; }
 .mail-more .field + .field { margin-top: 12px; }
 
+/* 공개 문제집 */
+#books-box { margin-top: 8px; }
+.books-hint { margin: 0 24px 10px; line-height: 1.6; }
+.book-list { list-style: none; margin: 0 24px; padding: 0; display: grid; gap: 10px; }
+.book-row { padding: 14px 16px; display: grid; gap: 6px; }
+.book-row.mine { border-color: var(--brand); }
+.book-title { margin: 0; font-weight: 800; color: var(--ink-deep); word-break: break-word; }
+.book-meta { margin: 0; font-size: 12px; color: var(--ink-soft); }
+.book-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.book-where { max-width: 100%; font-size: 13px; padding: 6px 8px; border-radius: 8px;
+              border: 1px solid var(--card-line); background: transparent; color: inherit; }
+#books-box .empty-note, #books-box .plan-msg { margin-left: 24px; margin-right: 24px; }
+
 /* 처음 관리 PIN 경고 (홈 맨 위) */
 .pin-warn { margin: 16px 24px 0; padding: 16px 18px; display: grid; gap: 8px;
             border: 1px solid #fca5a5; background: #fff5f5; }

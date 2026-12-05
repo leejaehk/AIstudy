@@ -57,6 +57,40 @@ class Quiz(UserFile):
         self._save(user, items)
         return item
 
+    def add_many(self, user, subject, rows, level=None, grade=None):
+        """여러 문제를 한 번에 넣는다 (문제집 가져오기). 저장은 한 번만 한다.
+
+        rows 는 [{question, answer, note}]. 이미 있는 문제(문제·정답이 같음)는
+        건너뛰고, MAX_ITEMS 를 넘으면 거기서 멈춘다.
+        돌려주는 값: (넣은 수, 이미 있어서 건너뛴 수, 자리가 없어 못 넣은 수)
+        """
+        items = self._load(user)
+        have = {(i.get("question"), i.get("answer")) for i in items}
+        added = dup = full = 0
+        for one in rows:
+            question = (one.get("question") or "")[:self.MAX_LEN]
+            answer = (one.get("answer") or "")[:self.MAX_LEN]
+            if not question or not answer:
+                continue
+            if (question, answer) in have:
+                dup += 1
+                continue
+            if len(items) >= self.MAX_ITEMS:
+                full += 1
+                continue
+            items.append({
+                "id": uuid.uuid4().hex[:8], "subject": subject, "main": None,
+                "level": level, "grade": grade,
+                "question": question, "answer": answer,
+                "note": (one.get("note") or "")[:self.MAX_LEN] or None,
+                "wrong": False, "tries": 0, "misses": 0, "last_at": None,
+            })
+            have.add((question, answer))
+            added += 1
+        if added:
+            self._save(user, items)
+        return added, dup, full
+
     def remove(self, user, item_id):
         items = self._load(user)
         item = find_by_id(items, item_id)

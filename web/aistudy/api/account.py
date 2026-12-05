@@ -35,7 +35,7 @@ from aistudy.server import (
     text_field,
 )
 from aistudy.storage import load_json, save_json
-from aistudy.stores import payments, subjects, users
+from aistudy.stores import books, payments, subjects, users
 
 
 # --- 계정 API ---------------------------------------------------------------
@@ -128,6 +128,7 @@ def purge_user(username):
     # 결제 기록은 한 파일에 모여 있다
     rows = [r for r in payments.all() if r.get("user") != username]
     save_json(PAYMENTS_PATH, {"items": rows})
+    books.remove_owner(username)      # 올린 공개 문제집도 내린다
 
 
 @app.post("/api/password")
