@@ -742,7 +742,10 @@ function renderBulkLeft() {
 /* 홈 — 내 등급과 남은 기간 */
 function renderTierChip() {
   const chip = $('#tier-chip');
-  if (me.admin) {
+  if (me.owner) {
+    chip.textContent = '서버장';
+    chip.className = 'tier-chip owner';
+  } else if (me.admin) {
     chip.textContent = '관리자';
     chip.className = 'tier-chip admin';
   } else if (me.member) {
@@ -2251,18 +2254,22 @@ function renderOwnerList(data) {
     const sub = document.createElement('small');
     const tags = [`@${p.user}`];
     if (p.school) tags.push(p.school);
-    if (p.owner) tags.push('서버장');
-    if (p.admin) tags.push(p.has_pin ? '관리자 · PIN 있음' : '관리자 · PIN 아직 없음');
+    if (p.owner) tags.push('서버장 (관리자 역할 포함)');
+    else if (p.admin) tags.push('관리자');
+    if (p.admin) tags.push(p.has_pin ? 'PIN 있음' : 'PIN 아직 없음');
     sub.textContent = tags.join(' · ');
     who.append(name, sub);
     li.appendChild(who);
 
     const tools = make('div', 'owner-tools');
-    const toggle = make('button', 'btn-sub');
-    toggle.type = 'button';
-    toggle.textContent = p.admin ? '관리자 풀기' : '관리자로 정하기';
-    toggle.addEventListener('click', () => setAdmin(p, !p.admin));
-    tools.appendChild(toggle);
+    // 서버장은 언제나 관리자 역할도 하므로 풀 수 없다 (config.py 에서만 바뀜)
+    if (!p.owner) {
+      const toggle = make('button', 'btn-sub');
+      toggle.type = 'button';
+      toggle.textContent = p.admin ? '관리자 풀기' : '관리자로 정하기';
+      toggle.addEventListener('click', () => setAdmin(p, !p.admin));
+      tools.appendChild(toggle);
+    }
 
     // 관리자가 PIN 을 잊었을 때. 서버장의 PIN 은 서버 PC의 관리PIN초기화.py 로.
     if (p.admin && p.has_pin && !p.owner) {
@@ -2787,6 +2794,7 @@ on('#auto-renew', 'change', async (e) => {
 on('#admin-entry', 'click', () => go('admin'));
 
 const TIERS = [
+  { key: 'owner', name: '서버장', note: '서버를 관리하고 관리자를 정합니다 (관리자 역할 포함)' },
   { key: 'admin', name: '관리자', note: '모든 한도를 무시합니다' },
   { key: 'member', name: '회원', note: '기간 안에는 한도가 없습니다' },
   { key: 'guest', name: '비회원', note: '하루 한도가 있습니다' },
@@ -2879,8 +2887,8 @@ function accountRow(row) {
     li.appendChild(wait);
   });
 
-  // 관리자는 언제나 회원이므로 바꿀 것이 없다
-  if (row.tier !== 'admin') {
+  // 서버장·관리자는 언제나 회원이므로 바꿀 것이 없다
+  if (row.tier !== 'admin' && row.tier !== 'owner') {
     const row2 = make('div', 'account-buttons');
 
     const on = document.createElement('button');
@@ -3002,7 +3010,9 @@ function renderAccounts(data) {
   });
 
   const note = $('#admin-count');
-  note.textContent = `모두 ${data.count}명 · 관리자 ${data.admins} · `
+  note.textContent = `모두 ${data.count}명 · `
+    + (data.owners ? `서버장 ${data.owners} · ` : '')
+    + `관리자 ${data.admins} · `
     + `회원 ${data.members} · 비회원 ${data.guests}`
     + (data.expired ? ` (기간 지남 ${data.expired})` : '');
   note.hidden = false;

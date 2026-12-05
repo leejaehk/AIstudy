@@ -21,7 +21,7 @@ def owner_row(name, row):
         "user": name,
         "name": row.get("name") or name,
         "school": school_label(row),
-        "admin": bool(row.get("admin")),
+        "admin": users.is_admin(name),     # 서버장은 언제나 관리자 역할도 한다
         "owner": is_server_owner(name),
         "has_pin": bool(row.get("pin")),
     }
@@ -29,8 +29,8 @@ def owner_row(name, row):
 
 def owner_list():
     people = [owner_row(name, row) for name, row in users.all().items()]
-    # 관리자 먼저, 그다음 아이디 순서
-    people.sort(key=lambda p: (not p["admin"], p["user"]))
+    # 서버장 → 관리자 → 나머지, 그 안은 아이디 순서
+    people.sort(key=lambda p: (not p["owner"], not p["admin"], p["user"]))
     return {"users": people}
 
 
@@ -50,6 +50,10 @@ def post_owner_admin(user, username):
     """
     if not users.exists(username):
         return jsonify({"error": "없는 아이디입니다"}), 404
+    if is_server_owner(username):
+        return jsonify({"error": "서버장은 언제나 관리자 역할도 합니다. "
+                                 "바꾸려면 config.py 의 SERVER_OWNERS 를 "
+                                 "고쳐 주세요"}), 400
     body = request.get_json(silent=True) or {}
     if "admin" not in body:
         return jsonify({"error": "바꿀 내용이 없습니다"}), 400

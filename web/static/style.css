@@ -50,15 +50,18 @@
 [data-dark="on"] .bulk-bad li { color: #fcd34d; }
 [data-dark="on"] .danger-card { background: #251a1c; border-color: #7f1d1d; }
 [data-dark="on"] .danger-title { color: #fca5a5; }
+[data-dark="on"] .account.tier-owner { background: #1d1830; border-color: #5b3fa8; }
 [data-dark="on"] .account.tier-admin { background: #241f10; border-color: #7c5a12; }
 [data-dark="on"] .account.tier-member { background: #10231d; border-color: #10603f; }
 [data-dark="on"] .plan-card.on { background: #10231d; }
 [data-dark="on"] .account-tag { background: #2a2839; color: #c9c4e6; }
+[data-dark="on"] .account-tag.owner { background: #2c2150; color: #c4b5fd; }
 [data-dark="on"] .account-tag.admin { background: #3a2c10; color: #fcd34d; }
 [data-dark="on"] .account-tag.member { background: #10321f; color: #6ee7b7; }
 [data-dark="on"] .account-tag.expired { background: #3a1717; color: #fca5a5; }
 [data-dark="on"] .account-tag.guest,
 [data-dark="on"] .tier-chip { background: #2a2839; color: #a29dbd; }
+[data-dark="on"] .tier-chip.owner { background: #2c2150; color: #c4b5fd; }
 [data-dark="on"] .tier-chip.admin { background: #3a2c10; color: #fcd34d; }
 [data-dark="on"] .tier-chip.member { background: #10321f; color: #6ee7b7; }
 [data-dark="on"] .order-state { background: #2a2839; color: #a29dbd; }
@@ -975,6 +978,7 @@ details.add-card summary {
   display: grid;
   gap: 6px;
 }
+.account.tier-owner { border-color: #c4b5fd; background: #faf8ff; }
 .account.tier-admin { border-color: #fcd34d; background: #fffdf5; }
 .account.tier-member { border-color: #a7f3d0; background: #f7fffb; }
 .account.tier-guest { border-color: var(--card-line); }
@@ -988,6 +992,7 @@ details.add-card summary {
 .account-group:first-child { margin-top: 0; }
 .account-group strong { font-size: 13px; color: var(--ink-deep); }
 .account-group small { font-size: 11.5px; color: var(--ink-soft); }
+.account-group.owner strong { color: #6d28d9; }
 .account-group.admin strong { color: #b45309; }
 .account-group.member strong { color: #047857; }
 
@@ -1006,6 +1011,7 @@ details.add-card summary {
   background: var(--tint);
   color: #5b21b6;
 }
+.account-tag.owner { background: #ede9fe; color: #6d28d9; }
 .account-tag.admin { background: #fef3c7; color: #b45309; }
 .account-tag.member { background: #d1fae5; color: #047857; }
 .account-tag.guest { background: #eef2f7; color: #64748b; }
@@ -1034,6 +1040,7 @@ details.add-card summary {
   color: #64748b;
   vertical-align: middle;
 }
+.tier-chip.owner { background: #ede9fe; color: #6d28d9; }
 .tier-chip.admin { background: #fef3c7; color: #b45309; }
 .tier-chip.member { background: #d1fae5; color: #047857; }
 

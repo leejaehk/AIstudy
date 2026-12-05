@@ -134,6 +134,8 @@ IDLE_SKIP_DAYS = 14
 # 관리자는 한도를 모두 무시하고, 계정 관리 화면을 씁니다.
 
 # 서버장 계정. 여기 적힌 아이디만 서버를 끄거나 다시 켜고, 관리자를 정합니다.
+# 서버장은 관리자가 할 수 있는 일도 모두 합니다 (계정 관리, 한도 없음 등).
+# 계정 정보는 accounts.json 의 "서버장" 칸에 저장됩니다.
 # 서버를 켠 PC에서 이 파일을 고쳐야만 바뀌므로, 앱 화면에서는 바꿀 수 없습니다.
 # 서버장을 늘리려면 이 줄에 아이디만 추가하면 됩니다.
 SERVER_OWNERS = {"leejaehk1019"}
@@ -153,9 +155,10 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.environ.get("AISTUDY_DATA_DIR") or BASE_DIR
 os.makedirs(DATA_DIR, exist_ok=True)
 
-# 계정은 accounts.json 한 파일에, 관리자 / 회원 / 비회원 칸으로 나눠 담는다.
+# 계정은 accounts.json 한 파일에, 서버장 / 관리자 / 회원 / 비회원 칸으로 나눠 담는다.
 ACCOUNTS_PATH = os.path.join(DATA_DIR, "accounts.json")
-TIER_ADMIN, TIER_MEMBER, TIER_GUEST = "관리자", "회원", "비회원"
+TIER_OWNER, TIER_ADMIN, TIER_MEMBER, TIER_GUEST = "서버장", "관리자", "회원", "비회원"
+TIERS = (TIER_OWNER, TIER_ADMIN, TIER_MEMBER, TIER_GUEST)
 # 예전에 쓰던 두 파일. 있으면 서버를 켤 때 accounts.json 으로 합친다.
 LEGACY_USERS_PATH = os.path.join(DATA_DIR, "users.json")
 LEGACY_ADMINS_PATH = os.path.join(DATA_DIR, "admins.json")

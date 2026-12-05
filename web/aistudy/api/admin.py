@@ -27,7 +27,8 @@ def account_row(name, row, viewer):
         "level": row.get("level"),
         "grade": row.get("grade"),
         "school": school_label(row),
-        "admin": bool(row.get("admin")),
+        "admin": users.is_admin(name),     # 서버장도 관리자 역할을 한다
+        "owner": is_server_owner(name),
         "member": users.is_member(name),
         "member_since": row.get("member_since"),
         "member_until": state["until"],
@@ -37,7 +38,8 @@ def account_row(name, row, viewer):
         "last_seen": row.get("last_seen"),
         "idle_days": users.idle_days(row),
         "pending": payments.pending(name),   # 결제를 기다리는 주문
-        "tier": ("admin" if row.get("admin")
+        "tier": ("owner" if is_server_owner(name)
+                 else "admin" if row.get("admin")
                  else "member" if state["active"] else "guest"),
         "created_at": row.get("created_at"),
         "me": name == viewer,
@@ -52,15 +54,16 @@ def account_row(name, row, viewer):
 @app.get("/api/admin/users")
 @admin_required
 def get_admin_users(user):
-    """가입한 계정 목록. 관리자를 먼저, 그다음 가입한 순서로 보여 준다."""
+    """가입한 계정 목록. 서버장 → 관리자 → 회원 → 비회원, 그 안은 가입한 순서."""
     people = [account_row(name, row, user)
               for name, row in users.all().items()]
-    order = {"admin": 0, "member": 1, "guest": 2}   # 관리자 → 회원 → 비회원
+    order = {"owner": 0, "admin": 1, "member": 2, "guest": 3}
     people.sort(key=lambda p: (order[p["tier"]], p["created_at"] or "",
                                p["user"]))
     return jsonify({
         "users": people,
         "count": len(people),
+        "owners": sum(1 for p in people if p["tier"] == "owner"),
         "admins": sum(1 for p in people if p["tier"] == "admin"),
         "members": sum(1 for p in people if p["tier"] == "member"),
         "guests": sum(1 for p in people if p["tier"] == "guest"),
@@ -75,10 +78,10 @@ def delete_admin_user(user, username):
     """관리자가 다른 계정을 지운다 (시험용 계정 정리 등)."""
     if not users.exists(username):
         return jsonify({"error": "없는 아이디입니다"}), 404
-    if users.is_admin(username):
-        return jsonify({"error": "관리자 계정은 지울 수 없습니다"}), 400
     if is_server_owner(username):
         return jsonify({"error": "서버장 계정은 지울 수 없습니다"}), 400
+    if users.is_admin(username):
+        return jsonify({"error": "관리자 계정은 지울 수 없습니다"}), 400
     users.remove(username)
     purge_user(username)
     return jsonify({"removed": username})
@@ -111,11 +114,10 @@ def patch_admin_user(user, username):
     row = users.get(username)
     if not row:
         return jsonify({"error": "없는 아이디입니다"}), 404
+    if is_server_owner(username):
+        return jsonify({"error": "서버장은 언제나 회원입니다"}), 400
     if users.is_admin(username):
         return jsonify({"error": "관리자는 언제나 회원입니다"}), 400
-    if is_server_owner(username):
-        return jsonify({"error": "서버장의 회원 기간은 관리자가 바꿀 수 "
-                                 "없습니다"}), 403
     try:
         users.set_member(username, body.get("member"), body.get("days"))
     except ValueError as err:

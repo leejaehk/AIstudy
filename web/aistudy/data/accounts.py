@@ -18,9 +18,12 @@ from aistudy.config import (
     LEVEL_NAMES,
     MEMBER_DAYS,
     PLANS,
+    SERVER_OWNERS,
     TIER_ADMIN,
     TIER_GUEST,
     TIER_MEMBER,
+    TIER_OWNER,
+    TIERS,
     valid_theme,
 )
 from aistudy.storage import load_json, save_json
@@ -40,8 +43,9 @@ PIN_RE = re.compile(rf"^\d{{{PIN_MIN},{PIN_MAX}}}$")
 class Users:
     """계정을 accounts.json 한 파일에 저장하고, 안을 등급별로 나눠 담습니다.
 
-      {"관리자": {아이디: {...}}, "회원": {...}, "비회원": {...}}
+      {"서버장": {아이디: {...}}, "관리자": {...}, "회원": {...}, "비회원": {...}}
 
+      서버장  — config.py 의 SERVER_OWNERS. 관리자 역할도 모두 한다
       관리자  — 서버장이 고른 계정 (정보에 "admin": true)
       회원    — 회원 기간이 남아 있는 계정
       비회원  — 그 밖의 모든 계정 (기간이 지난 회원도 여기로 돌아옵니다)
@@ -54,12 +58,21 @@ class Users:
     def __init__(self, path=ACCOUNTS_PATH):
         self.path = path
 
+    @staticmethod
+    def is_owner(username):
+        """서버장인지 (config.py 의 SERVER_OWNERS)."""
+        return bool(username) and username in SERVER_OWNERS
+
     def is_admin(self, username):
-        """관리자인지. 서버장이 '관리자 정하기'에서 고른 계정입니다."""
+        """관리자 역할을 하는지. 서버장이거나, 서버장이 관리자로 고른 계정."""
+        if self.is_owner(username):
+            return True
         return bool((self.get(username) or {}).get("admin"))
 
     def tier_of(self, username, row):
         """이 계정이 들어갈 칸 이름."""
+        if self.is_owner(username):
+            return TIER_OWNER
         if (row or {}).get("admin"):
             return TIER_ADMIN
         return TIER_MEMBER if self.member_state(row)["active"] else TIER_GUEST
@@ -68,7 +81,7 @@ class Users:
         """칸을 풀어서 {아이디: 정보} 하나로 본다."""
         raw = load_json(self.path, {})
         flat = {}
-        for tier in (TIER_GUEST, TIER_MEMBER, TIER_ADMIN):   # 관리자 칸이 우선
+        for tier in reversed(TIERS):     # 겹치면 위 칸(서버장 → 관리자 …)이 우선
             group = raw.get(tier)
             if isinstance(group, dict):
                 flat.update(group)
@@ -76,7 +89,7 @@ class Users:
 
     def _save(self, flat):
         """지금 등급에 맞춰 칸을 나눠 저장한다."""
-        grouped = {TIER_ADMIN: {}, TIER_MEMBER: {}, TIER_GUEST: {}}
+        grouped = {tier: {} for tier in TIERS}
         for username, row in flat.items():
             grouped[self.tier_of(username, row)][username] = row
         save_json(self.path, grouped)
@@ -136,7 +149,7 @@ class Users:
                  for tier, group in raw.items() if isinstance(group, dict)
                  for username, row in group.items()
                  if self.tier_of(username, row) != tier]
-        if moved or set(raw) != {TIER_ADMIN, TIER_MEMBER, TIER_GUEST}:
+        if moved or set(raw) != set(TIERS):
             self._save(self._load())
         return moved
 

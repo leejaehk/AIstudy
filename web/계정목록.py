@@ -39,9 +39,9 @@ def school(row):
 
 def main():
     people = []
-    accounts = load("accounts.json")   # {"관리자": {...}, "회원": {...}, "비회원": {...}}
+    accounts = load("accounts.json")   # {"서버장": {...}, "관리자": {...}, "회원": {...}, "비회원": {...}}
     if accounts:
-        for tag in ("관리자", "회원", "비회원"):
+        for tag in ("서버장", "관리자", "회원", "비회원"):
             for username, row in (accounts.get(tag) or {}).items():
                 people.append((username, row, tag))
     else:                              # 예전 방식(두 파일)으로 저장돼 있을 때
