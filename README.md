@@ -334,10 +334,29 @@ web/backup/
    `web/` 폴더에 덮어씁니다
 3. 서버를 다시 켭니다
 
+## 자동 시험
+
+코드를 고친 뒤 기능이 망가지지 않았는지 한 번에 확인합니다. 설치할 것은 Flask뿐입니다.
+
+- Windows: **`시험 실행.bat`** 을 더블클릭
+- 직접: `python -m unittest discover -s web/tests -v`
+
+마지막에 `OK` 가 나오면 모두 통과한 것입니다. 시험은 **빈 임시 폴더**에서만 돌고
+끝나면 지워지므로, 실제 계정·기록은 건드리지 않습니다(혹시 실제 자료 폴더를 쓰려고
+하면 시험이 스스로 멈춥니다).
+
+| 파일 | 무엇을 보나 |
+|---|---|
+| `web/tests/test_learning.py` | 채점, 하루 한도, 복습 간격, 과목 지우기, 여러 문제 넣기, 찾기, 망가진 파일 보호 |
+| `web/tests/test_plans_billing.py` | 계획, 시험 계획, 시간 재기, 결제·자동 갱신 |
+| `web/tests/test_accounts.py` | 가입·비밀번호 규칙, 로그인 잠금, 임시 비밀번호, PIN, 서버장·관리자 권한 |
+| `web/tests/helper.py` | 시험 준비 (임시 폴더로 앱 켜기, 계정 만들기 도우미) |
+
 ## 구조
 
 ```
 웹앱 실행.bat              실행용
+시험 실행.bat              자동 시험 실행용
 web/app.py                 서버 켜기 (나뉜 파일을 모두 불러옴)
 web/aistudy/
   config.py                설정값 — 한도·가격·관리자 명단·파일 위치
@@ -357,6 +376,7 @@ web/aistudy/
 web/계정목록.py            가입한 계정을 표로 보기 (읽기만)
 web/관리PIN초기화.py       관리 PIN을 잊었을 때 처음 PIN으로 돌리기 (서버 PC에서)
 web/비밀번호초기화.py      비밀번호를 잊었을 때 임시 비밀번호로 돌리기 (서버 PC에서)
+web/tests/                 자동 시험
 web/templates/             화면(HTML)
 web/static/                스타일, 스크립트, 아이콘
 ```
