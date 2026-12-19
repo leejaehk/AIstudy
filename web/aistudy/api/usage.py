@@ -5,6 +5,7 @@ from flask import jsonify
 
 from aistudy.limits import usage_payload
 from aistudy.server import app, login_required
+from aistudy.stores import payments, users
 
 
 @app.get("/api/usage")
@@ -15,7 +16,11 @@ def get_usage(user):
     from aistudy.api.billing import auto_renew_if_due, settle
     auto_renew_if_due(user)
     settle(user)
-    return jsonify(usage_payload(user))
+    data = usage_payload(user)
+    if users.is_admin(user):
+        # 관리자 홈에 '입금 확인할 주문 N개' 를 띄운다
+        data["pending_orders"] = len(payments.pending())
+    return jsonify(data)
 
 
 # 예전에는 /api/usage/<카드> 로 카드마다 횟수를 셌지만 화면에서 쓰지 않아 없앴다.

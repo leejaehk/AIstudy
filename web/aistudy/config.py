@@ -186,12 +186,14 @@ STATS_PATH = os.path.join(DATA_DIR, "stats.json")         # 날짜별 공부 기
 MAIL_PATH = os.path.join(DATA_DIR, "mail.json")
 BOOKS_PATH = os.path.join(DATA_DIR, "books.json")         # 공개 문제집
 LOCKS_PATH = os.path.join(DATA_DIR, "locks.json")         # 로그인 잠금 기록
+# 학생이 회원비를 입금할 서버장의 계좌 (서버장이 앱에서 정함). GitHub에는 올리지 않는다.
+BANK_PATH = os.path.join(DATA_DIR, "bank.json")
 
 # 자동 백업: 하루에 한 번, backup/2026-11-28/ 처럼 날짜별 폴더에 복사해 둔다.
 BACKUP_DIR = os.path.join(DATA_DIR, "backup")
 BACKUP_KEEP_DAYS = 30      # 이보다 오래된 날짜 폴더는 지운다
 BACKUP_FILES = [ACCOUNTS_PATH, QUIZ_PATH, PLANS_PATH, SUBJECTS_PATH, STATS_PATH,
-                PAYMENTS_PATH, ASKS_PATH, USAGE_PATH, SECRET_PATH, BOOKS_PATH,
+                PAYMENTS_PATH, ASKS_PATH, USAGE_PATH, SECRET_PATH, BOOKS_PATH, BANK_PATH,
                 LEGACY_USERS_PATH, LEGACY_ADMINS_PATH]   # 없는 파일은 건너뛴다
 
 # 홈 화면 카드

@@ -4,6 +4,7 @@
 from flask import jsonify
 
 from aistudy.data.accounts import school_label
+from aistudy.data.bank import load_bank, save_bank
 from aistudy.mailer import load_mail, mail_public, save_mail, send_mail
 from aistudy.server import (
     app,
@@ -137,3 +138,31 @@ def post_owner_mail_test(user):
     except Exception as err:   # 메일 서버가 거절하거나 연결이 안 되면
         return jsonify({"error": f"보내지 못했어요: {err}"}), 400
     return jsonify({"ok": True})
+
+
+# --- 입금 계좌 --------------------------------------------------------------
+#
+# 학생이 회원비를 보낼 서버장의 계좌. 돈이 들어가는 곳이라, 바꾸는 것은
+# 서버장만·서버 PC에서만·지금 관리 PIN을 확인한 뒤에만 된다.
+
+
+@app.get("/api/owner/bank")
+@owner_required
+def get_owner_bank(user):
+    return jsonify({"bank": load_bank()})
+
+
+@app.put("/api/owner/bank")
+@owner_required
+def put_owner_bank(user):
+    if not from_this_pc():
+        return jsonify({"error": "입금 계좌는 서버 PC에서만 정할 수 있어요"}), 403
+    body = json_body()
+    pin = body.get("current_pin")
+    if not isinstance(pin, str) or not users.check_pin(user, pin.strip()):
+        return jsonify({"error": "지금 관리 PIN이 맞지 않아요"}), 400
+    try:
+        bank = save_bank(body.get("bank"), body.get("number"), body.get("holder"))
+    except ValueError as err:
+        return jsonify({"error": str(err)}), 400
+    return jsonify({"bank": bank})

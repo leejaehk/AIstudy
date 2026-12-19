@@ -12,6 +12,7 @@ from aistudy.config import (
     PLAN_KEYS,
     RENEW_BEFORE_DAYS,
 )
+from aistudy.data.bank import load_bank
 from aistudy.server import app, json_body, login_required
 from aistudy.stores import payments, users
 
@@ -107,6 +108,10 @@ def auto_renew_if_due(user):
     if any(o.get("auto") for o in payments.pending(user)):
         return None                       # 기다리는 갱신 주문이 이미 있다
 
+    if no_bank_yet():
+        users.set_renew_note(user, "입금 계좌가 정해지지 않아 갱신 신청을 만들지 않았어요")
+        return None
+
     why = renew_block(user, row)
     if why:
         users.set_renew_note(user, why)   # 화면에 까닭을 보여 주기 위해
@@ -118,6 +123,11 @@ def auto_renew_if_due(user):
         return payments.add(user, plan, auto=True, for_until=state["until"])
     except ValueError:
         return None                       # 기다리는 주문이 이미 많다
+
+
+def no_bank_yet():
+    """수동 방식인데 입금 계좌가 아직 없는지 (그러면 학생이 낼 방법이 없다)."""
+    return PAYMENT_PROVIDER == "manual" and load_bank() is None
 
 
 def billing_payload(user):
@@ -138,6 +148,8 @@ def billing_payload(user):
         "idle_limit": IDLE_SKIP_DAYS,
         "renew_note": row.get("renew_note"),
         "orders": payments.all(user),
+        # 학생이 입금할 서버장 계좌 (관리자·서버장은 결제할 일이 없어 보내지 않는다)
+        "bank": None if users.is_admin(user) else load_bank(),
     }
 
 
@@ -162,6 +174,9 @@ def post_checkout(user):
     plan = PLAN_KEYS.get(plan) if isinstance(plan, str) else None
     if not plan:
         return jsonify({"error": "무엇을 살지 골라 주세요"}), 400
+    if no_bank_yet():
+        return jsonify({"error": "아직 입금 계좌가 정해지지 않았어요. 선생님(서버장)께 "
+                                 "알려 주세요"}), 400
     try:
         order = payments.add(user, plan)
     except ValueError as err:

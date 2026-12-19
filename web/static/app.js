@@ -492,7 +492,12 @@ function renderUsage() {
   // 홈에는 총합을 두지 않는다 (과목마다 따로 세는 편이 덜 헷갈림).
   // 사용 횟수는 각 과목 화면과 AI 질문 화면에서 보여 준다.
   rememberSubjects(usage.subjects);
+  // 관리자·서버장: 입금을 확인할 주문이 있으면 홈에 알린다
+  const n = usage.pending_orders || 0;
+  $('#pay-warn').hidden = !(me.admin && n > 0);
+  $('#pay-warn-title').textContent = `💰 입금 확인할 주문 ${n}개`;
 }
+on('#pay-warn', 'click', () => go('admin'));
 
 /* ── 카드 → 상세 화면 ──────────────────────────────────── */
 
@@ -900,9 +905,15 @@ function quizLimitReached() {
   return currentSubject ? subjectFull(currentSubject) : false;
 }
 
-function showMsg(box, message) {
+/* 안내 글을 보여 준다. 잘 된 일("…했어요")은 초록색, 안 된 일은 분홍색으로.
+   ok 를 주지 않으면 글을 보고 짐작한다 (예전에는 성공도 오류처럼 분홍색이었다). */
+const OK_WORDS = /(했어요|었어요|였어요|됐어요|돼요|확인했|넣었|올렸|바꿨|지웠|내렸|복사했)/;
+const BAD_WORDS = /(못|않|없어요|실패|틀렸|막혔|지났|이미|맞지|올바르지|너무|넘|모자라|필요|주세요$)/;
+function showMsg(box, message, ok) {
   box.textContent = message;
   box.hidden = !message;
+  const good = ok ?? (!!message && OK_WORDS.test(message) && !BAD_WORDS.test(message));
+  box.classList.toggle('ok', !!good);
 }
 
 function renderQuiz() {
@@ -2574,7 +2585,49 @@ async function loadOwnerSection() {
     showMsg($('#owner-msg'), err.message);
   }
   loadMailSettings();
+  loadBankSettings();
 }
+
+/* 입금 계좌 — 학생이 회원비를 보낼 서버장 계좌. 서버 PC에서만, 지금 PIN을 확인하고 바꾼다 */
+async function loadBankSettings() {
+  showMsg($('#bank-msg'), '');
+  $('#bank-pin').value = '';
+  $('#bank-fields').hidden = !me.on_server_pc;
+  try {
+    const { bank } = await api('/api/owner/bank');
+    $('#bank-name').value = bank ? bank.bank : '';
+    $('#bank-number').value = bank ? bank.number : '';
+    $('#bank-holder').value = bank ? bank.holder : '';
+    let note = bank
+      ? `✅ 학생들에게 ${bank.bank} ${bank.number} (예금주 ${bank.holder}) 로 안내하고 있어요.`
+      : '⚠️ 아직 입금 계좌를 정하지 않았어요. 정하기 전에는 학생이 결제를 신청할 수 없어요.';
+    if (!me.on_server_pc) note += ' 바꾸는 것은 서버 PC에서만 할 수 있어요.';
+    $('#bank-note').textContent = note;
+  } catch (err) {
+    showMsg($('#bank-msg'), err.message);
+  }
+}
+
+on('#bank-form', 'submit', async (e) => {
+  e.preventDefault();
+  const btn = e.target.querySelector('button[type="submit"]');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    await api('/api/owner/bank', 'PUT', {
+      bank: $('#bank-name').value.trim(),
+      number: $('#bank-number').value.trim(),
+      holder: $('#bank-holder').value.trim(),
+      current_pin: $('#bank-pin').value.trim(),
+    });
+    await loadBankSettings();
+    showMsg($('#bank-msg'), '입금 계좌를 저장했어요');
+  } catch (err) {
+    showMsg($('#bank-msg'), err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 /* 보안 알림 메일 — 서버장·관리자 계정 로그인을 폰 등에서 3번 틀리면 알린다.
    메일 비밀번호가 들어가므로 정하는 것은 서버 PC에서만. */
@@ -3091,24 +3144,31 @@ function renderOrders() {
     when.textContent = [
       o.created_at.replace('T', ' ').slice(0, 16) + ' 신청',
       o.paid_at ? o.paid_at.replace('T', ' ').slice(0, 16) + ' 결제' : null,
-      o.auto ? '자동 갱신' : null,
+      o.auto ? '갱신 신청' : null,
     ].filter(Boolean).join(' · ');
     li.appendChild(when);
 
     if (o.status === 'pending') {
+      const manual = billing.provider === 'manual';
+      const code = o.code || o.id.slice(-6).toUpperCase();
       const wait = make('p', 'order-wait');
-      wait.textContent = billing.provider === 'manual'
-        ? '입금이 확인되면 회원이 됩니다.'
+      wait.textContent = manual
+        ? (billing.bank
+          ? `${money(o.price)}을 위 계좌로 보내면서 입금자명에 주문번호 ${code}를 적어 주세요. `
+            + '선생님이 확인하면 회원이 됩니다.'
+          : '입금 계좌가 정해지면 안내해 드릴게요.')
         : '결제를 마쳤다면 아래 버튼을 눌러 주세요.';
       li.appendChild(wait);
 
       const row = make('div', 'account-buttons');
-      const check = document.createElement('button');
-      check.type = 'button';
-      check.className = 'btn-sub';
-      check.textContent = '결제 확인';
-      check.addEventListener('click', () => checkPay(check));
-      row.appendChild(check);
+      if (!manual) {                 // 수동 방식에서는 눌러도 바뀌는 게 없어서 숨긴다
+        const check = document.createElement('button');
+        check.type = 'button';
+        check.className = 'btn-sub';
+        check.textContent = '결제 확인';
+        check.addEventListener('click', () => checkPay(check));
+        row.appendChild(check);
+      }
 
       const off = document.createElement('button');
       off.type = 'button';
@@ -3122,23 +3182,49 @@ function renderOrders() {
   });
 }
 
-/* 자동 결제 안내 — 안 쓰면 건너뛴다는 것을 분명히 알린다 */
+/* 갱신 신청 안내 — 돈이 저절로 빠져나가지 않는다는 것을 분명히 알린다 */
 function renderAutoNote() {
   const note = $('#auto-note');
   const skip = $('#auto-skip');
-  const idle = billing.idle_days;
 
-  note.textContent = `${billing.idle_limit}일 넘게 앱을 쓰지 않으면 자동 결제를`
-    + ' 건너뜁니다. 안 쓰는 동안 돈이 빠져나가지 않아요.'
-    + (idle ? ` (마지막 사용 ${idle}일 전)` : '');
+  note.textContent = billing.provider === 'manual'
+    ? '켜 두면 기간이 끝나기 3일 전에 갱신 신청(주문)을 미리 만들어 드려요. '
+      + '돈이 저절로 빠져나가지는 않고, 직접 입금해야 기간이 늘어나요.'
+    : `켜 두면 기간이 끝나기 3일 전에 갱신 결제를 준비해요. ${billing.idle_limit}일 넘게 `
+      + '앱을 쓰지 않았으면 건너뜁니다.';
 
   skip.textContent = billing.renew_note || '';
   skip.hidden = !billing.renew_note;
 }
 
+/* 입금 안내 — 수동 방식에서 학생에게 서버장 계좌를 보여 준다 */
+function renderBank() {
+  const manual = billing.provider === 'manual';
+  const show = manual && !billing.admin;
+  $('#bank-card').hidden = !(show && billing.bank);
+  $('#bank-missing').hidden = !(show && !billing.bank);
+  if (billing.bank) {
+    $('#bank-line').textContent =
+      `${billing.bank.bank} ${billing.bank.number} (예금주 ${billing.bank.holder})`;
+  }
+  // 계좌가 없으면 낼 방법이 없으니 결제 신청 버튼도 막는다
+  $('#bill-pay').disabled = show && !billing.bank;
+}
+
+on('#bank-copy', 'click', async () => {
+  if (!billing.bank) return;
+  try {
+    await navigator.clipboard.writeText(billing.bank.number);
+    showMsg($('#bill-msg'), '계좌번호를 복사했어요');
+  } catch (err) {
+    showMsg($('#bill-msg'), `계좌번호: ${billing.bank.number}`);   // 복사가 막힌 브라우저
+  }
+});
+
 function renderBilling(data) {
   billing = data;
   renderBillNow();
+  renderBank();
   renderPayPlans();
   renderPayButton();
   renderAutoNote();
@@ -3199,9 +3285,8 @@ on('#auto-renew', 'change', async (e) => {
     renderBilling(await api('/api/billing/auto-renew', 'POST',
                             { on: e.target.checked }));
     showMsg($('#bill-msg'), e.target.checked
-      ? `기간이 끝나갈 때 자동으로 다시 신청합니다. `
-        + `${billing.idle_limit}일 넘게 안 쓰면 건너뜁니다.`
-      : '자동 갱신을 껐어요.');
+      ? '기간이 끝나기 3일 전에 갱신 신청을 미리 만들어 드릴게요. 입금은 직접 해 주세요.'
+      : '갱신 신청을 껐어요.');
   } catch (err) {
     e.target.checked = !e.target.checked;
     showMsg($('#bill-msg'), err.message);
@@ -3270,7 +3355,7 @@ function accountRow(row) {
     const seen = make('p', 'account-info');
     seen.textContent = `마지막 사용 ${row.last_seen}`
       + (row.idle_days ? ` (${row.idle_days}일 전)` : ' (오늘)')
-      + (row.auto_renew ? ' · 자동 결제 켬' : '');
+      + (row.auto_renew ? ' · 갱신 신청 켬' : '');
     li.appendChild(seen);
   }
 
@@ -3295,8 +3380,10 @@ function accountRow(row) {
     const wait = make('div', 'account-pending');
 
     const what = document.createElement('span');
-    what.textContent = `결제 대기 · ${o.name} ${o.price.toLocaleString('ko-KR')}원`
-      + (o.auto ? ' (자동 갱신)' : '');
+    // 통장의 입금자명과 맞춰 볼 수 있게 주문번호를 먼저 보여 준다
+    what.textContent = `결제 대기 · 주문번호 ${o.code || o.id.slice(-6).toUpperCase()} · `
+      + `${o.name} ${o.price.toLocaleString('ko-KR')}원`
+      + (o.auto ? ' (갱신 신청)' : '');
     wait.appendChild(what);
 
     const ok = document.createElement('button');

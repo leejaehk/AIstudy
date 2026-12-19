@@ -135,7 +135,7 @@ html, body {
   .phone[data-view="wide"] .plan-list { padding-left: 40px; padding-right: 40px; }
   .phone[data-view="wide"] .home-header { padding: 62px 44px 84px; }
   .phone[data-view="wide"] .home-title { font-size: 28px; }
-  .phone[data-view="wide"] .greeting { font-size: 15px; }
+  .phone[data-view="wide"] .greeting { font-size: 17px; }
   .phone[data-view="wide"] .summary,
   .phone[data-view="wide"] .quiz-top,
   .phone[data-view="wide"] .add-card,
@@ -145,6 +145,16 @@ html, body {
   .phone[data-view="wide"] .detail-card,
   .phone[data-view="wide"] .play-card { margin-left: 40px; margin-right: 40px; }
   .phone[data-view="wide"] .section-label { margin-left: 44px; font-size: 16px; }
+  /* 나중에 생긴 카드들도 PC 보기에서 위 카드들과 줄을 맞춘다 */
+  .phone[data-view="wide"] .bill-entry,
+  .phone[data-view="wide"] .admin-entry,
+  .phone[data-view="wide"] .pay-warn { width: calc(100% - 80px); margin-left: 40px; margin-right: 40px; }
+  .phone[data-view="wide"] .pin-warn,
+  .phone[data-view="wide"] .book-filter,
+  .phone[data-view="wide"] .book-owner-chip,
+  .phone[data-view="wide"] .books-hint { margin-left: 40px; margin-right: 40px; }
+  .phone[data-view="wide"] .book-total { margin-left: 44px; margin-right: 40px; }
+  .phone[data-view="wide"] .book-list { margin-left: 40px; margin-right: 40px; }
   .phone[data-view="wide"] .menu-text strong { font-size: 17px; }
   .phone[data-view="wide"] .menu-text small { font-size: 13px; }
   .phone[data-view="wide"] .detail-header { padding: 44px 44px 40px; }
@@ -255,8 +265,8 @@ button {
 }
 /* 보라색 배경(어두운 모드에서도 그대로) 위의 글자는 --mix 대신 흰색과 섞는다.
    --mix 를 쓰면 어두운 모드에서 배경과 거의 같은 색이 되어 안 보였다. */
-.splash-tagline { margin: 0 0 22px; font-size: 14px; color: color-mix(in srgb, var(--brand) 34%, #fff)); }
-.splash-sub { margin: 0; font-size: 12.5px; color: color-mix(in srgb, var(--brand) 46%, #fff)); }
+.splash-tagline { margin: 0 0 22px; font-size: 14px; color: color-mix(in srgb, var(--brand) 34%, #fff); }
+.splash-sub { margin: 0; font-size: 12.5px; color: color-mix(in srgb, var(--brand) 46%, #fff); }
 
 .splash-foot { position: relative; margin-top: auto; text-align: center; }
 
@@ -274,7 +284,7 @@ button {
 .btn-start:hover { background: var(--tint); }
 .btn-start:active { transform: scale(.97); }
 
-.version { margin: 18px 0 0; font-size: 11px; color: color-mix(in srgb, var(--brand) 52%, #fff)); }
+.version { margin: 18px 0 0; font-size: 11px; color: color-mix(in srgb, var(--brand) 52%, #fff); }
 
 /* ── 계정 만들기 / 로그인 ─────────────────────────────── */
 
@@ -286,7 +296,7 @@ button {
 
 .auth-head { margin-bottom: 26px; }
 .auth-head h2 { margin: 0 0 10px; font-size: 26px; font-weight: 700; color: #fff; }
-.auth-head p { margin: 0; font-size: 13px; color: color-mix(in srgb, var(--brand) 34%, #fff)); }
+.auth-head p { margin: 0; font-size: 13px; color: color-mix(in srgb, var(--brand) 34%, #fff); }
 
 .auth-card { padding: 22px 20px; display: grid; gap: 16px; }
 
@@ -363,9 +373,9 @@ button {
   text-align: center;
 }
 
-.auth-switch { margin: 22px 0 0; text-align: center; font-size: 13px; color: color-mix(in srgb, var(--brand) 34%, #fff)); }
+.auth-switch { margin: 22px 0 0; text-align: center; font-size: 13px; color: color-mix(in srgb, var(--brand) 34%, #fff); }
 .auth-switch.small { margin-top: 12px; }
-.auth-switch.small button { margin: 0; font-weight: 400; color: color-mix(in srgb, var(--brand) 46%, #fff)); }
+.auth-switch.small button { margin: 0; font-weight: 400; color: color-mix(in srgb, var(--brand) 46%, #fff); }
 .auth-switch button {
   margin-left: 4px;
   font-size: 13px;
@@ -413,7 +423,7 @@ button {
   font-weight: 700;
 }
 .bye-box h2 { margin: 0 0 14px; font-size: 23px; font-weight: 700; }
-.bye-box p { margin: 0; font-size: 13.5px; line-height: 1.8; color: color-mix(in srgb, var(--brand) 34%, #fff)); }
+.bye-box p { margin: 0; font-size: 13.5px; line-height: 1.8; color: color-mix(in srgb, var(--brand) 34%, #fff); }
 
 /* ── 홈 ───────────────────────────────────────────────── */
 
@@ -422,7 +432,10 @@ button {
   padding: calc(46px + env(safe-area-inset-top)) 26px 74px;
   background: linear-gradient(180deg, var(--bg-top), var(--brand-deep));
 }
-.greeting { margin: 0 0 8px; font-size: 12.5px; color: color-mix(in srgb, var(--brand) 34%, #fff)); }
+.greeting { margin: 0 0 10px; font-size: 15px; display: flex; align-items: center;
+            flex-wrap: wrap; gap: 6px 0; color: #fff; }
+/* 이름은 굵은 흰 글씨로 잘 보이게 (예전에는 작고 흐려서 잘 안 보였다) */
+#who { font-weight: 800; color: #fff; margin-left: .3em; }   /* 줄을 맞추며 사라진 띄어쓰기 대신 */
 .home-title { margin: 0; font-size: 21px; font-weight: 700; color: #fff; }
 
 .avatar {
@@ -478,11 +491,12 @@ button {
 /* 학교·학년 표시 */
 .school-chip {
   margin-left: 8px;
-  padding: 3px 10px;
+  padding: 5px 13px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, .18);
+  background: rgba(255, 255, 255, .22);
+  border: 1px solid rgba(255, 255, 255, .35);
   color: #fff;
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 700;
 }
 
@@ -1016,9 +1030,9 @@ details.add-card summary {
 .tier-chip {
   display: inline-block;
   margin-left: 6px;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
-  padding: 2px 9px;
+  padding: 5px 13px;
   border-radius: 999px;
   background: #eef2f7;
   color: #64748b;
@@ -1416,7 +1430,7 @@ button.tier-chip { border: 0; cursor: pointer; font-family: inherit; }
 }
 .danger-title { margin: 0; font-size: 14px; font-weight: 700; color: #b91c1c; }
 .danger-note { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--ink-soft); }
-#pin-fields, #mail-fields { display: grid; gap: 16px; }   /* auth-card 와 같은 간격 */
+#pin-fields, #mail-fields, #bank-fields { display: grid; gap: 16px; }   /* auth-card 와 같은 간격 */
 .mail-more { display: grid; gap: 12px; }
 .mail-more summary { cursor: pointer; font-size: 12.5px; color: var(--ink-soft); }
 .mail-more[open] summary { margin-bottom: 12px; }
@@ -1793,3 +1807,26 @@ button.tier-chip { border: 0; cursor: pointer; font-family: inherit; }
 
 /* 홈의 학년 바꾸기 칸 */
 form.school-edit { margin: 12px 24px 0; padding: 14px 16px; }
+
+/* 결제 화면의 입금 안내 */
+.bank-card { margin: 14px 24px 0; padding: 16px 18px; display: grid; gap: 8px;
+             border: 1px solid var(--brand); }
+.bank-title { margin: 0; font-size: 12.5px; font-weight: 800; color: var(--brand); }
+.bank-line { margin: 0; font-size: 15px; font-weight: 800; color: var(--ink-deep);
+             word-break: break-all; }
+.bank-card .btn-sub { justify-self: start; }
+.bank-missing { margin: 14px 24px 0; }
+
+/* 관리자 홈: 입금 확인할 주문 */
+.pay-warn { margin: 16px 24px 0; padding: 14px 18px; width: calc(100% - 48px);
+            display: flex; justify-content: space-between; align-items: center; gap: 10px;
+            flex-wrap: wrap; border: 1px solid #fcd34d; background: #fffbeb;
+            font-family: inherit; text-align: left; cursor: pointer; }
+.pay-warn-title { font-weight: 800; color: #b45309; }
+.pay-warn-go { font-size: 12.5px; font-weight: 700; color: var(--ink-soft); }
+[data-dark="on"] .pay-warn { background: #2a2210; border-color: #7c5a12; }
+[data-dark="on"] .pay-warn-title { color: #fcd34d; }
+
+/* 잘 된 일을 알리는 안내 (초록색) */
+.plan-msg.ok, .auth-msg.ok { background: #ecfdf5; color: #047857; }
+[data-dark="on"] .plan-msg.ok, [data-dark="on"] .auth-msg.ok { background: #0f2a20; color: #6ee7b7; }

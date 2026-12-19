@@ -52,8 +52,11 @@ class Payments:
         if len(self.pending(user)) >= self.PENDING_MAX:
             raise ValueError("기다리는 주문이 너무 많아요. 지난 주문을 먼저 "
                              "그만두거나 입금을 마쳐 주세요")
+        order_id = "od" + uuid.uuid4().hex[:10]
         row = {
-            "id": "od" + uuid.uuid4().hex[:10],
+            "id": order_id,
+            # 입금할 때 입금자명에 적는 짧은 주문번호 (관리자가 통장에서 찾기 쉽게)
+            "code": order_id[-6:].upper(),
             "user": user,
             "plan": plan["key"],
             "name": plan["name"],

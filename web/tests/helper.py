@@ -33,6 +33,10 @@ if os.path.abspath(config.DATA_DIR) != os.path.abspath(DATA_DIR):
 
 flask_app = app.app
 
+# 결제 시험을 위해 가짜 입금 계좌를 정해 둔다 (임시 폴더에만 저장된다)
+from aistudy.data.bank import save_bank  # noqa: E402
+save_bank("시험은행", "000-0000-0000", "시험")
+
 PC = {"REMOTE_ADDR": "127.0.0.1"}          # 서버 PC 에서 온 요청
 PHONE = {"REMOTE_ADDR": "192.168.0.10"}    # 같은 와이파이의 폰
 PASSWORD = "abcd1234"

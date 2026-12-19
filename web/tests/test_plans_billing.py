@@ -51,6 +51,52 @@ class PlanTest(unittest.TestCase):
                 self.assertLess(c.open(path, method=method, json=body).status_code, 500)
 
 
+class BankTest(unittest.TestCase):
+    def test_student_sees_bank_and_order_code(self):
+        c, user, _ = H.signup()
+        b = c.get("/api/billing").get_json()
+        self.assertEqual(b["bank"]["number"], "000-0000-0000")
+        order = c.post("/api/billing/checkout", json={"plan": "m1"}).get_json()["order"]
+        self.assertEqual(len(order["code"]), 6)
+        self.assertIsNone(H.owner_client().get("/api/billing").get_json()["bank"])  # 관리자는 안 봄
+
+    def test_admin_home_counts_pending_orders(self):
+        c, _, _ = H.signup()
+        owner = H.owner_client()
+        before = owner.get("/api/usage").get_json()["pending_orders"]
+        c.post("/api/billing/checkout", json={"plan": "m1"})
+        self.assertEqual(owner.get("/api/usage").get_json()["pending_orders"], before + 1)
+        self.assertNotIn("pending_orders", c.get("/api/usage").get_json())   # 학생은 없음
+
+    def test_only_owner_on_pc_with_pin_can_change_bank(self):
+        from aistudy.data.bank import load_bank
+        owner = H.owner_client()
+        body = {"bank": "새은행", "number": "111-222-333", "holder": "주인", "current_pin": H.OWNER_PIN}
+        self.assertEqual(owner.put("/api/owner/bank", environ_base=H.PHONE, json=body).status_code, 403)
+        self.assertEqual(owner.put("/api/owner/bank", environ_base=H.PC,
+                                   json={**body, "current_pin": "000000"}).status_code, 400)
+        self.assertEqual(owner.put("/api/owner/bank", environ_base=H.PC,
+                                   json={**body, "number": "abc"}).status_code, 400)
+        student, _, _ = H.signup()
+        self.assertEqual(student.get("/api/owner/bank").status_code, 403)
+        self.assertEqual(owner.put("/api/owner/bank", environ_base=H.PC, json=body).status_code, 200)
+        self.assertEqual(load_bank()["number"], "111-222-333")
+        owner.put("/api/owner/bank", environ_base=H.PC,       # 다른 시험을 위해 되돌린다
+                  json={"bank": "시험은행", "number": "000-0000-0000", "holder": "시험",
+                        "current_pin": H.OWNER_PIN})
+
+    def test_no_bank_means_no_orders(self):
+        import os
+        from aistudy.config import BANK_PATH
+        from aistudy.data.bank import save_bank
+        os.remove(BANK_PATH)
+        self.addCleanup(save_bank, "시험은행", "000-0000-0000", "시험")
+        c, user, _ = H.signup()
+        r = c.post("/api/billing/checkout", json={"plan": "m1"})
+        self.assertEqual(r.status_code, 400)
+        self.assertIsNone(c.get("/api/billing").get_json()["bank"])
+
+
 class FixedBugsTest(unittest.TestCase):
     def test_auto_plan_near_limit_keeps_old_plans(self):
         c, user, _ = H.signup()
