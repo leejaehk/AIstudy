@@ -1461,6 +1461,13 @@ button.tier-chip { border: 0; cursor: pointer; font-family: inherit; }
 .book-total { margin: 0 28px 6px; }
 .book-row.hidden-book { opacity: .75; border-style: dashed; }
 .book-more { display: block; margin: 12px auto 0; }
+.book-badge { display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 999px;
+              font-size: 11px; font-weight: 800; vertical-align: 2px;
+              background: #fef3c7; color: #b45309; }
+[data-dark="on"] .book-badge { background: #3a2c10; color: #fcd34d; }
+.book-owner-link { padding: 0; font-size: 12px; font-weight: 700; color: var(--brand); }
+.book-owner-chip { margin: 0 24px 8px; display: flex; align-items: center; gap: 8px;
+                   flex-wrap: wrap; font-size: 13px; font-weight: 700; color: var(--ink-deep); }
 .book-preview { margin: 4px 0 0; padding-left: 22px; display: grid; gap: 4px;
                 font-size: 13px; line-height: 1.5; color: var(--ink-deep);
                 max-height: 260px; overflow-y: auto; word-break: break-word; }

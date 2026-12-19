@@ -714,10 +714,16 @@
               <select id="book-view" aria-label="보기">
                 <option value="all">모두</option>
                 <option value="mine">내 문제집</option>
+                <option value="teacher">선생님 문제집</option>
                 <option value="reported" hidden>신고된 것 (관리자)</option>
               </select>
             </div>
           </form>
+          <!-- 목록에서 @아이디를 누르면 그 사람의 문제집만 보인다 -->
+          <p class="book-owner-chip" id="book-owner" hidden>
+            <span id="book-owner-name"></span>
+            <button type="button" class="link-btn" id="book-owner-clear">✕ 모두 보기</button>
+          </p>
           <p class="tiny-label book-total" id="book-total" hidden></p>
           <ul class="book-list" id="book-list"></ul>
           <p class="empty-note" id="book-empty" hidden>아직 올라온 문제집이 없어요.</p>

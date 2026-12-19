@@ -1285,6 +1285,7 @@ function showQuizView(view) {
 
 let bookPage = { offset: 0, items: [] };   // 지금 목록에 보이는 문제집 (더 보기로 이어 붙임)
 let bookTimer = null;
+let bookOwner = '';                        // @아이디를 눌러 고른 사람 ('' = 모두)
 
 /* 찾기 칸·고르기 칸에서 고른 것을 주소 뒤에 붙인다 */
 function bookQuery(offset) {
@@ -1294,6 +1295,7 @@ function bookQuery(offset) {
     subject: $('#book-subject').value,
     sort: $('#book-sort').value,
     view: $('#book-view').value,
+    owner: bookOwner,
     offset: String(offset),
   });
   return `/api/books?${params}`;
@@ -1332,8 +1334,10 @@ function renderBooks(data) {
   const items = bookPage.items;
   $('#book-empty').hidden = items.length > 0;
   $('#book-empty').textContent = ($('#book-q').value || $('#book-level').value
-    || $('#book-subject').value || $('#book-view').value !== 'all')
+    || $('#book-subject').value || $('#book-view').value !== 'all' || bookOwner)
     ? '찾는 문제집이 없어요.' : '아직 올라온 문제집이 없어요.';
+  $('#book-owner').hidden = !bookOwner;
+  $('#book-owner-name').textContent = `@${bookOwner}님이 올린 문제집`;
   $('#book-total').textContent = `${data.total}개`;
   $('#book-total').hidden = !data.total;
   $('#book-more').hidden = !data.has_more;
@@ -1345,13 +1349,29 @@ function bookRow(book, data) {
                         + (book.hidden ? ' hidden-book' : ''));
   const title = make('p', 'book-title');
   title.textContent = book.title;
+  if (book.by_teacher) {
+    const badge = make('span', 'book-badge');
+    badge.textContent = '선생님';
+    title.prepend(badge);
+  }
   const meta = make('p', 'book-meta');
-  meta.textContent = [
-    book.mine ? '내 문제집' : `@${book.owner}`,
+  if (book.mine) {
+    meta.append('내 문제집');
+  } else {
+    // @아이디를 누르면 그 사람이 올린 문제집만 본다 (아이디를 몰라도 찾게)
+    const who = make('button', 'link-btn book-owner-link');
+    who.type = 'button';
+    who.textContent = `@${book.owner}`;
+    who.title = '이 사람이 올린 문제집 보기';
+    who.addEventListener('click', () => showOwnerBooks(book.owner));
+    meta.append(who);
+  }
+  const rest = [
     book.subject_name, book.school, `${book.count}문제`,
     book.taken ? `${book.taken}명이 가져감` : null,
     book.updated_at ? `${book.updated_at.slice(0, 10)} 고침` : null,
   ].filter(Boolean).join(' · ');
+  meta.append(` · ${rest}`);
   li.append(title, meta);
 
   const notes = [];
@@ -1508,6 +1528,14 @@ async function removeBook(book) {
   }
 }
 
+function showOwnerBooks(owner) {
+  bookOwner = owner;
+  $('#book-view').value = 'all';
+  loadBooks();
+  $('#books-box').scrollIntoView({ block: 'start' });
+}
+
+on('#book-owner-clear', 'click', () => { bookOwner = ''; loadBooks(); });
 on('#books-refresh', 'click', () => loadBooks());
 on('#book-more', 'click', () => loadBooks(true));
 on('#book-filter', 'submit', (e) => { e.preventDefault(); loadBooks(); });

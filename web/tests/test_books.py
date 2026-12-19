@@ -216,6 +216,36 @@ class SearchTest(unittest.TestCase):
         self.assertEqual(publish(c, subject="korean", title="넘침").status_code, 400)
 
 
+class OwnerAndTeacherTest(unittest.TestCase):
+    def test_owner_filter_shows_only_that_person(self):
+        a, auser, _ = H.signup()
+        add_questions(a, n=1)
+        a_book = publish(a, title=H.new_name("가")).get_json()["book"]["id"]
+        b, _, _ = H.signup()
+        add_questions(b, n=2)
+        publish(b, title=H.new_name("나"))
+        viewer, _, _ = H.signup()
+        data = viewer.get(f"/api/books?owner={auser}").get_json()
+        self.assertEqual([x["id"] for x in data["items"]], [a_book])
+        self.assertEqual(data["owner"], auser)
+
+    def test_teacher_books_marked_and_filtered(self):
+        owner = H.owner_client()
+        owner.post("/api/quiz", json={"subject": "math", "question": H.new_name("t"),
+                                      "answer": "1"})
+        t_book = publish(owner, subject="math", title=H.new_name("선생님")).get_json()
+        t_book_id = t_book["book"]["id"]
+        self.assertTrue(t_book["book"]["by_teacher"])
+        student, _, _ = H.signup()
+        add_questions(student, n=1)
+        s_book = publish(student, title=H.new_name("학생")).get_json()["book"]
+        self.assertFalse(s_book["by_teacher"])
+        viewer, _, _ = H.signup()
+        ids = [x["id"] for x in viewer.get("/api/books?view=teacher").get_json()["items"]]
+        self.assertIn(t_book_id, ids)
+        self.assertNotIn(s_book["id"], ids)
+
+
 class DuplicateAndRefreshTest(unittest.TestCase):
     def test_same_content_twice_refused(self):
         c, _, _ = H.signup()

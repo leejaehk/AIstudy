@@ -22,7 +22,7 @@ from aistudy.stores import books, quiz, stats, subjects, users
 
 PAGE_SIZE = 20       # 한 번에 보여 줄 문제집 수 ('더 보기'로 이어서)
 SORTS = {"new", "popular"}
-VIEWS = {"all", "mine", "reported"}
+VIEWS = {"all", "mine", "teacher", "reported"}
 
 
 def can_manage(user, book):
@@ -36,8 +36,16 @@ def visible_to(user, book):
     return not books.is_hidden(book) or can_manage(user, book)
 
 
-def book_summary(book, viewer):
+def teacher_ids():
+    """선생님(관리자·서버장) 아이디들. 이분들이 올린 문제집에 '선생님' 표시를 단다."""
+    return {name for name, row in users.all().items()
+            if users.is_owner(name) or row.get("admin")}
+
+
+def book_summary(book, viewer, teachers=None):
     """목록에 보여 줄 한 권. 문제 내용은 담지 않는다 (미리 보기에서만)."""
+    if teachers is None:
+        teachers = teacher_ids()
     takers = book.get("takers") or []
     reports = book.get("reports") or []
     data = {
@@ -59,6 +67,7 @@ def book_summary(book, viewer):
         "reported_by_me": any(r.get("user") == viewer for r in reports),
         "hidden": books.is_hidden(book),
         "can_manage": can_manage(viewer, book),
+        "by_teacher": book.get("owner") in teachers,   # 선생님이 올린 것
     }
     if can_manage(viewer, book):
         # 신고 수와 까닭은 올린 사람과 관리자에게만 (신고한 사람 아이디는 빼고)
@@ -89,13 +98,16 @@ def get_books(user):
         level    학교급 (elementary / middle / high)
         subject  과목 이름
         sort     new (최신순, 기본) / popular (많이 가져간 순)
-        view     all (기본) / mine (내 문제집) / reported (신고된 것 — 관리자만)
+        view     all (기본) / mine (내 문제집) / teacher (선생님 문제집)
+                 / reported (신고된 것 — 관리자만)
+        owner    이 아이디가 올린 것만 (목록에서 @아이디를 눌렀을 때)
         offset   몇 번째부터 (더 보기)
     """
     args = request.args
     word = "".join((args.get("q") or "").split()).lower()[:40]
     level = args.get("level") or ""
     subject_name = (args.get("subject") or "").strip()
+    owner = (args.get("owner") or "").strip()
     sort = args.get("sort") if args.get("sort") in SORTS else "new"
     view = args.get("view") if args.get("view") in VIEWS else "all"
     if view == "reported" and not users.is_admin(user):
@@ -105,9 +117,13 @@ def get_books(user):
     except ValueError:
         offset = 0
 
+    teachers = teacher_ids()
     rows = [b for b in books.all() if visible_to(user, b)]
     if view == "mine":
         rows = [b for b in rows if b.get("owner") == user]
+    elif view == "teacher":
+        rows = [b for b in rows if b.get("owner") in teachers
+                and not books.is_hidden(b)]
     elif view == "reported":
         rows = [b for b in rows if b.get("reports")]
     else:
@@ -120,6 +136,8 @@ def get_books(user):
             return "".join(f"{b.get('title')}{b.get('subject_name')}{b.get('owner')}"
                            .split()).lower()
         rows = [b for b in rows if word in hay(b)]
+    if owner:
+        rows = [b for b in rows if b.get("owner") == owner]
     if level in LEVEL_NAMES:
         rows = [b for b in rows if b.get("level") == level]
     if subject_name:
@@ -132,7 +150,8 @@ def get_books(user):
 
     page = rows[offset:offset + PAGE_SIZE]
     return jsonify({
-        "items": [book_summary(b, user) for b in page],
+        "items": [book_summary(b, user, teachers) for b in page],
+        "owner": owner or None,
         "total": len(rows),
         "offset": offset,
         "has_more": offset + PAGE_SIZE < len(rows),
