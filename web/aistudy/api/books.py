@@ -163,20 +163,50 @@ def get_books(user):
     })
 
 
+def picked_items(user, ids):
+    """내 문제 중에서 고른 것들 (고른 순서대로). 없어진 문제는 빠진다."""
+    mine = {i["id"]: i for i in quiz.all(user)}
+    return [mine[i] for i in ids if i in mine]
+
+
+def subject_label(user, items):
+    """문제들의 과목 이름. 한 과목이면 그 이름, 섞여 있으면 '여러 과목'."""
+    ids = {i.get("subject") for i in items}
+    if len(ids) != 1:
+        return "여러 과목"
+    found = subjects.find(user, ids.pop())
+    return found["name"] if found else "여러 과목"
+
+
 @app.post("/api/books")
 @login_required
 def post_book(user):
-    """내 과목의 문제를 문제집으로 올린다 (모든 학생이 할 수 있다)."""
+    """내 문제를 문제집으로 올린다 (모든 학생이 할 수 있다).
+
+        subject  과목에서 올릴 때 — 그 과목의 문제 전부 (문제 풀기 화면)
+        items    문제 기록에서 올릴 때 — 지금 보고 있는 목록의 문제 아이디들
+    """
     body = json_body()
-    subject_id = body.get("subject")
-    here = subjects.find(user, subject_id) if isinstance(subject_id, str) else None
-    if not here:
-        return jsonify({"error": "과목을 골라 주세요"}), 400
-    items = [i for i in quiz.all(user) if i.get("subject") == subject_id]
     row = users.get(user) or {}
+    ids = body.get("items")
+    if ids is not None:
+        if (not isinstance(ids, list) or not all(isinstance(i, str) for i in ids)
+                or len(ids) > books.MAX_QUESTIONS):
+            return jsonify({"error": f"문제는 {books.MAX_QUESTIONS}개까지 골라 "
+                                     f"올릴 수 있어요"}), 400
+        ids = list(dict.fromkeys(ids))             # 같은 것을 두 번 보내도 한 번만
+        items = picked_items(user, ids)
+        subject_name, subject_id, item_ids = subject_label(user, items), None, ids
+    else:
+        subject_id = body.get("subject")
+        here = subjects.find(user, subject_id) if isinstance(subject_id, str) else None
+        if not here:
+            return jsonify({"error": "과목을 골라 주세요"}), 400
+        items = [i for i in quiz.all(user) if i.get("subject") == subject_id]
+        subject_name, item_ids = here["name"], None
     try:
-        book = books.add(user, text_field(body, "title"), here["name"], items,
-                         row.get("level"), row.get("grade"), subject_id)
+        book = books.add(user, text_field(body, "title"), subject_name, items,
+                         row.get("level"), row.get("grade"), subject_id, item_ids)
     except ValueError as err:
         return jsonify({"error": str(err)}), 400
     # 올라간 문제를 화면에서 다시 확인한다
@@ -266,6 +296,16 @@ def post_book_refresh(user, book_id):
     book = books.find(book_id)
     if not book or book.get("owner") != user:
         return jsonify({"error": "내가 올린 문제집만 바꿀 수 있어요"}), 404
+    if book.get("item_ids"):
+        # 문제 기록에서 골라 올린 것: 그때 고른 문제들의 지금 내용으로 바꾼다
+        items = picked_items(user, book["item_ids"])
+        if not items:
+            return jsonify({"error": "올렸던 문제가 모두 지워졌어요. 새로 올려 주세요"}), 400
+        try:
+            book = books.replace_items(book_id, items)
+        except ValueError as err:
+            return jsonify({"error": str(err)}), 400
+        return jsonify({"book": book_detail(book, user)})
     mine = subjects.all(user, (users.get(user) or {}).get("level"))
     here = (next((s for s in mine if s["id"] == book.get("subject_id")), None)
             or next((s for s in mine if s["name"] == book.get("subject_name")), None))

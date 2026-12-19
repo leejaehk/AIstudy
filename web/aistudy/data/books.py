@@ -68,7 +68,7 @@ class Books:
         return items
 
     def add(self, user, title, subject_name, items, level=None, grade=None,
-            subject_id=None):
+            subject_id=None, item_ids=None):
         title = title.strip()[:self.MAX_TITLE] if isinstance(title, str) else ""
         if not title:
             raise ValueError("문제집 이름을 적어 주세요")
@@ -90,6 +90,7 @@ class Books:
             "title": title,
             "subject_name": subject_name,
             "subject_id": subject_id,
+            "item_ids": item_ids,   # 문제 기록에서 골라 올렸으면 그 문제들 ('새 문제로 바꾸기'에 씀)
             "level": level,
             "grade": grade,
             "items": items,

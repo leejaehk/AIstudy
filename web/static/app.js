@@ -193,6 +193,8 @@ function signedOut(hasUsers) {
   $('#find-list').textContent = '';
   $('#similar-list').textContent = '';
   $('#book-list').textContent = '';
+  $('#wrong-share-preview').hidden = true;
+  showMsg($('#wrong-share-msg'), '');
 }
 
 // 누가 로그인해 있는지 먼저 확인한 뒤 화면을 그린다
@@ -1064,6 +1066,14 @@ function renderDone() {
     + (counts.todo ? ` · 아직 안 푼 것 ${counts.todo}개` : '');
 
   $('#wrong-start').hidden = 보일것.length === 0;
+  // 이 목록을 문제집으로 올리기 — 지금 보이는 것과 같은 목록이다.
+  // 목록이 바뀌면 지난번에 올린 결과는 치운다.
+  $('#wrong-share-box').hidden = 보일것.length === 0;
+  $('#wrong-share-preview').hidden = true;
+  showMsg($('#wrong-share-msg'), '');
+  $('#wrong-share-count').textContent = 보일것.length > 100
+    ? `지금 보이는 문제가 ${보일것.length}개예요. 한 문제집에는 100문제까지라, 상태나 과목으로 더 골라 주세요.`
+    : `지금 보이는 ${보일것.length}문제를 올려요.`;
   $('#wrong-empty').hidden = counts.all > 0;
   fillList($('#wrong-list'), 보일것, false);
 
@@ -1590,6 +1600,30 @@ on('#book-filter', 'submit', (e) => { e.preventDefault(); loadBooks(); });
 on('#book-q', 'input', () => {        // 글자를 칠 때마다가 아니라 잠깐 멈추면 찾는다
   clearTimeout(bookTimer);
   bookTimer = setTimeout(() => loadBooks(), 300);
+});
+
+/* 문제 기록에서 지금 보고 있는 목록을 문제집으로 올린다 */
+on('#wrong-share-form', 'submit', async (e) => {
+  e.preventDefault();
+  const items = pickSubject(pickState(doneItems()));
+  const btn = e.target.querySelector('button[type="submit"]');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    const data = await api('/api/books', 'POST', {
+      items: items.map((i) => i.id), title: $('#wrong-share-title').value.trim(),
+    });
+    $('#wrong-share-title').value = '';
+    showMsg($('#wrong-share-msg'),
+      `'${data.book.title}' 문제집을 올렸어요 (${data.book.count}문제). `
+      + (data.book.verified ? '✓ 저장된 내용을 다시 읽어 원본과 같은 것을 확인했어요. ' : '')
+      + '아래에서 올라간 문제를 눈으로도 확인해 보세요.');
+    fillBookPreview($('#wrong-share-preview'), data.book.items);
+  } catch (err) {
+    showMsg($('#wrong-share-msg'), err.message);
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 on('#book-form', 'submit', async (e) => {

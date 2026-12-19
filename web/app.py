@@ -57,16 +57,23 @@ if __name__ == "__main__":
 
     # 이미 서버가 켜져 있으면(같은 자리를 쓰고 있으면) 하나 더 켜지 않는다.
     # '웹앱 실행.bat' 은 이 번호(4)를 보고 다시 켜기를 그만둔다.
+    # 다시 켤 때는 예전 서버가 자리를 비우는 데 몇 초 걸릴 수 있으므로, 바로
+    # 포기하지 않고 10초까지 기다려 본다. (예전에는 바로 '이미 켜져 있음'으로
+    # 멈춰서, 코드가 바뀌어 저절로 다시 켤 때 서버가 꺼진 채로 남았다.)
     import socket
-    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        probe.bind(("0.0.0.0", port))
-    except OSError:
+    for tries in range(10):
+        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            probe.bind(("0.0.0.0", port))
+            break
+        except OSError:
+            time.sleep(1)
+        finally:
+            probe.close()
+    else:
         print(f"\n  [!] Port {port} is already in use - "
               f"the server seems to be running already.")
         sys.exit(PORT_BUSY_CODE)
-    finally:
-        probe.close()
 
     ip = lan_ip()
 

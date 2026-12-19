@@ -860,6 +860,22 @@
       <ul class="chips state-chips" id="state-filter"></ul>
       <ul class="chips" id="wrong-filter"></ul>
 
+      <!-- 지금 보고 있는 목록(상태·과목으로 거른 것)을 공개 문제집으로 올린다 -->
+      <details class="card add-quiz wrong-share" id="wrong-share-box" hidden>
+        <summary>이 목록을 문제집으로 올리기</summary>
+        <form class="exam-body" id="wrong-share-form">
+          <p class="tiny-label" id="wrong-share-count"></p>
+          <p class="tiny-label">문제(정답·해설 포함)만 올라가고, 내가 몇 번 틀렸는지 같은
+            기록은 올라가지 않아요. 목록에는 내 <b>아이디</b>가 보여요.</p>
+          <input id="wrong-share-title" type="text" maxlength="40" required
+                 aria-label="문제집 이름" placeholder="문제집 이름 (예: 내가 자주 틀린 영어 단어)"
+                 autocomplete="off">
+          <button class="btn-sub" type="submit">올리기</button>
+          <p class="plan-msg" id="wrong-share-msg" hidden></p>
+          <ol class="book-preview" id="wrong-share-preview" hidden></ol>
+        </form>
+      </details>
+
       <ul class="quiz-list" id="wrong-list"></ul>
       <p class="empty-note" id="wrong-empty" hidden>
         아직 푼 문제가 없어요.<br>문제 풀기에서 풀면 여기에 모입니다.

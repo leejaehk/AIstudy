@@ -246,6 +246,52 @@ class OwnerAndTeacherTest(unittest.TestCase):
         self.assertNotIn(s_book["id"], ids)
 
 
+class PublishFromRecordTest(unittest.TestCase):
+    """문제 기록에서 지금 보고 있는 목록(문제 아이디들)을 올리기"""
+
+    def test_mixed_subjects_and_refresh(self):
+        c, user, _ = H.signup()
+        add_questions(c, subject="english", n=2)
+        c.post("/api/quiz", json={"subject": "math", "question": "1+1", "answer": "2"})
+        picked = [q["id"] for q in quiz.all(user)][:3]
+        r = c.post("/api/books", json={"items": picked, "title": "섞인 목록"})
+        self.assertEqual(r.status_code, 201)
+        book = r.get_json()["book"]
+        self.assertEqual((book["count"], book["subject_name"], book["verified"]),
+                         (3, "여러 과목", True))
+        # 고른 문제 하나를 지우고 새 문제로 바꾸기 → 남은 문제들로 바뀐다
+        c.delete(f"/api/quiz/{picked[0]}")
+        r = c.post(f"/api/books/{book['id']}/refresh")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()["book"]["count"], 2)
+        # 고른 문제가 모두 지워지면 알려 준다
+        for qid in picked[1:]:
+            c.delete(f"/api/quiz/{qid}")
+        self.assertEqual(c.post(f"/api/books/{book['id']}/refresh").status_code, 400)
+
+    def test_one_subject_keeps_its_name(self):
+        c, user, _ = H.signup()
+        add_questions(c, subject="english", n=2)
+        ids = [q["id"] for q in quiz.all(user)]
+        book = c.post("/api/books", json={"items": ids, "title": "영어만"}).get_json()["book"]
+        self.assertEqual(book["subject_name"], "영어")
+
+    def test_other_peoples_questions_are_ignored(self):
+        a, auser, _ = H.signup()
+        add_questions(a, n=2)
+        b, _, _ = H.signup()
+        ids = [q["id"] for q in quiz.all(auser)]
+        r = b.post("/api/books", json={"items": ids, "title": "남의 것"})
+        self.assertEqual(r.status_code, 400)               # 내 문제가 아니면 올릴 게 없다
+
+    def test_bad_lists_refused(self):
+        c, _, _ = H.signup()
+        for body in ({"items": "abc", "title": "x"}, {"items": [1, 2], "title": "x"},
+                     {"items": [f"id{i}" for i in range(101)], "title": "x"}):
+            with self.subTest(body=str(body)[:40]):
+                self.assertEqual(c.post("/api/books", json=body).status_code, 400)
+
+
 class DuplicateAndRefreshTest(unittest.TestCase):
     def test_same_content_twice_refused(self):
         c, _, _ = H.signup()
