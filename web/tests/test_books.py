@@ -269,6 +269,19 @@ class DuplicateAndRefreshTest(unittest.TestCase):
         self.assertEqual((book["count"], book["taken"], book["verified"]), (3, 1, True))
         self.assertIsNotNone(book["updated_at"])
 
+    def test_refresh_cannot_copy_my_other_book(self):
+        c, user, _ = H.signup()
+        add_questions(c, subject="english", n=2)
+        e_id = publish(c, subject="english", title="영어").get_json()["book"]["id"]
+        c.post("/api/quiz", json={"subject": "korean", "question": "k0", "answer": "가"})
+        publish(c, subject="korean", title="국어")
+        for q in [q for q in quiz.all(user) if q["subject"] == "english"]:
+            c.delete(f"/api/quiz/{q['id']}")
+        c.post("/api/quiz", json={"subject": "english", "question": "k0", "answer": "가"})
+        r = c.post(f"/api/books/{e_id}/refresh")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("국어", r.get_json()["error"])
+
     def test_only_owner_refreshes(self):
         c, _, _ = H.signup()
         add_questions(c)
@@ -310,6 +323,13 @@ class ReportTest(unittest.TestCase):
         mine, _ = find_in_list(self.author, self.book_id)
         self.assertTrue(mine["hidden"])
         self.assertEqual(mine["reports"], books.HIDE_AFTER_REPORTS)
+
+    def test_hidden_book_delete_does_not_reveal_it(self):
+        for _ in range(books.HIDE_AFTER_REPORTS):
+            self.report()
+        student, _, _ = H.signup()
+        self.assertEqual(student.delete(f"/api/books/{self.book_id}").status_code, 404)
+        self.assertIsNotNone(books.find(self.book_id))
 
     def test_reporters_are_not_shown(self):
         self.report("욕이 있어요")

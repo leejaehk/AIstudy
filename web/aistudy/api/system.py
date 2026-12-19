@@ -29,12 +29,19 @@ def get_ping():
     return jsonify({"ok": True})
 
 
+def exit_after_requests(code):
+    """처리 중인 요청(여러 파일에 나눠 저장하는 중일 수 있다)이 끝난 뒤에 끈다."""
+    from aistudy.server import _one_at_a_time
+    _one_at_a_time.acquire()
+    os._exit(code)
+
+
 @app.post("/api/shutdown")
 @owner_required
 def post_shutdown(user):
     """'서버 끄기' 버튼 (서버장만). 답을 먼저 보낸 뒤 잠시 있다가 서버를 끈다."""
     print(f"\n  Server stopped by {user}.", flush=True)
-    threading.Timer(0.5, lambda: os._exit(0)).start()
+    threading.Timer(0.5, exit_after_requests, [0]).start()
     return jsonify({"ok": True})
 
 
@@ -74,14 +81,14 @@ def post_restart(user):
     """
     if os.environ.get("AISTUDY_SUPERVISED"):
         print(f"\n  Server restarting (by {user}).", flush=True)
-        threading.Timer(0.5, lambda: os._exit(RESTART_CODE)).start()
+        threading.Timer(0.5, exit_after_requests, [RESTART_CODE]).start()
         return jsonify({"ok": True})
     try:
         start_new_server()
     except OSError as err:
         return jsonify({"error": f"새 서버를 켜지 못했어요: {err}"}), 500
     print(f"\n  Server restarting (by {user}).", flush=True)
-    threading.Timer(0.5, lambda: os._exit(0)).start()
+    threading.Timer(0.5, exit_after_requests, [0]).start()
     return jsonify({"ok": True})
 
 

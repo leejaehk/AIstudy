@@ -61,7 +61,7 @@ COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 def valid_theme(value):
     """색 검사. #rrggbb 꼴만 받습니다."""
-    value = (value or "").strip()
+    value = value.strip() if isinstance(value, str) else ""   # 글이 아니면 틀린 값
     if not COLOR_RE.match(value):
         raise ValueError("색은 #rrggbb 꼴로 골라 주세요")
     return value.lower()

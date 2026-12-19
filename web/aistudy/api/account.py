@@ -130,6 +130,10 @@ def purge_user(username):
     rows = [r for r in payments.all() if r.get("user") != username]
     save_json(PAYMENTS_PATH, {"items": rows})
     books.remove_owner(username)      # 올린 공개 문제집도 내린다
+    # 잠금 기록도 지운다 (같은 아이디로 새로 만든 사람이 잠금을 물려받지 않게)
+    for key in (username, f"{username}@pc", f"{username}@away"):
+        _login_fails.pop(key, None)
+    _reset_fails.pop(username, None)
 
 
 @app.post("/api/password")
@@ -214,6 +218,10 @@ def post_signup():
     return jsonify(account_payload(username)), 201
 
 
+# 아이디는 20자까지라, 그보다 긴 것은 잘라서 본다. 예전에는 아주 긴 가짜 아이디로
+# 계속 틀리면 잠금 기록 파일이 수십 MB로 커져 모든 요청이 느려졌다.
+USERNAME_MAX = 40
+
 # 비밀번호를 바꿔 가며 찍어 보는 것을 막는다 {열쇠: (실패횟수, 풀리는 시각)}
 #   일반 계정        — 5번 틀리면 5분 잠금
 #   관리자·서버장    — 3번 틀리면 30분 잠금 (비밀번호와 관리 PIN 틀린 것을 함께 센다)
@@ -261,7 +269,7 @@ def login_failed(username, key, tries, max_tries, lock_seconds, what):
 @app.post("/api/login")
 def post_login():
     body = json_body()
-    username = text_field(body, "username")
+    username = text_field(body, "username")[:USERNAME_MAX]   # 잠금 기록이 커지지 않게
     key, max_tries, lock_seconds = login_rule(username)
 
     tries, until = _login_fails.get(key, (0, 0))
@@ -389,7 +397,7 @@ def post_reset_password():
     있다. 관리자·서버장은 생년월일만으로는 부족해서 서버 PC에서만 된다.
     """
     body = json_body()
-    username = text_field(body, "username")
+    username = text_field(body, "username")[:USERNAME_MAX]   # 잠금 기록이 커지지 않게
 
     if is_protected(username) and not from_this_pc():
         return jsonify({"error": ADMIN_ONLY_HERE}), 403
@@ -400,7 +408,8 @@ def post_reset_password():
                                  f"다시 시도해 주세요"}), 429
 
     if not users.check_birth(username, body.get("birth")):
-        tries = _reset_fails.get(username, (0, 0))[0] + 1
+        tries, until = _reset_fails.get(username, (0, 0))
+        tries = (tries if until > time.time() else 0) + 1   # 풀린 기록은 처음부터
         _reset_fails[username] = (tries, time.time() + RESET_LOCK_SECONDS)
         return jsonify({"error": "아이디 또는 생년월일이 맞지 않습니다"}), 401
 
@@ -429,6 +438,8 @@ def post_find_id():
     who = request.remote_addr
     tries, until = _find_fails.get(who, (0, 0))
     left = int(until - time.time())
+    if left <= 0:
+        tries = 0                      # 잠금 시간이 지났으면 처음부터 다시 센다
     if tries >= RESET_MAX_TRIES and left > 0:
         return jsonify({"error": f"여러 번 틀렸습니다. {(left + 59) // 60}분 뒤에 "
                                  f"다시 시도해 주세요"}), 429

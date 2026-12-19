@@ -353,7 +353,7 @@ class Users:
 
     def set_dark(self, username, mode):
         """밝게 / 어둡게 / 기기 설정 따르기."""
-        if mode not in DARK_KEYS:
+        if not isinstance(mode, str) or mode not in DARK_KEYS:
             raise ValueError("밝게·어둡게 중에서 골라 주세요")
         data = self._load_for(username)
         data[username]["dark"] = mode

@@ -138,6 +138,12 @@ class Books:
             return None
         if book.get("checksum") == checksum(items):
             raise ValueError("문제가 바뀐 것이 없어요")
+        # 올리기처럼, 같은 사람의 다른 문제집과 똑같아지면 막는다
+        same = next((b for b in rows if b.get("id") != book_id
+                     and b.get("owner") == book.get("owner")
+                     and b.get("checksum") == checksum(items)), None)
+        if same:
+            raise ValueError(f"바꾼 문제가 '{same.get('title')}' 문제집과 똑같아요")
         old = {k: book.get(k) for k in ("items", "checksum", "updated_at")}
         book["items"] = items
         book["checksum"] = checksum(items)

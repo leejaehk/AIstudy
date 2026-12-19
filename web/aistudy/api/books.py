@@ -315,7 +315,7 @@ def delete_book(user, book_id):
 
     이미 가져간 사람의 문제는 그대로 남는다 (복사본이라서).
     """
-    book = books.find(book_id)
+    book = find_visible(user, book_id)    # 숨긴 문제집이 있다는 것도 드러내지 않게
     if not book:
         return jsonify({"error": "없는 문제집입니다"}), 404
     if not can_manage(user, book):

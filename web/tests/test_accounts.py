@@ -50,6 +50,22 @@ class SignupTest(unittest.TestCase):
                 self.assertLess(r.status_code, 500)
 
 
+class SettingsTest(unittest.TestCase):
+    def test_theme_and_dark(self):
+        c, _, _ = H.signup()
+        self.assertEqual(c.put("/api/theme", json={"color": "#2563EB"}).get_json()["theme"],
+                         "#2563eb")
+        self.assertEqual(c.put("/api/dark", json={"mode": "on"}).get_json()["dark"], "on")
+
+    def test_wrong_types_never_crash(self):
+        c, _, _ = H.signup()
+        for path, body in [("/api/theme", {"color": 5}), ("/api/theme", {"color": ["#ffffff"]}),
+                           ("/api/theme", [1]), ("/api/dark", {"mode": [1]}),
+                           ("/api/dark", {"mode": 3}), ("/api/dark", "x")]:
+            with self.subTest(path=path, body=body):
+                self.assertEqual(c.put(path, json=body).status_code, 400)
+
+
 class LoginLockTest(unittest.TestCase):
     def test_five_wrong_locks(self):
         _, user, _ = H.signup()
@@ -87,6 +103,31 @@ class LockFileTest(unittest.TestCase):
         self.assertEqual(book.get("old-address"), (0, 0))
         self.assertEqual(book.get("new-address")[0], 1)
         book.clear()
+
+
+class LockRecordSizeTest(unittest.TestCase):
+    def test_long_fake_username_is_cut(self):
+        import io as _io
+        from aistudy.config import LOCKS_PATH
+        long_name = "가" * 100000                      # 아주 긴 가짜 아이디
+        c = H.client()
+        for path in ("/api/login", "/api/reset-password"):
+            c.post(path, environ_base=H.PHONE,
+                   json={"username": long_name, "password": "x", "birth": "2000-01-01"})
+        with _io.open(LOCKS_PATH, encoding="utf-8") as f:
+            self.assertLess(len(f.read()), 5000)          # 기록이 커지지 않는다
+
+    def test_deleted_account_lock_not_inherited(self):
+        me, user, _ = H.signup()
+        c = H.client()
+        for _ in range(5):
+            c.post("/api/login", environ_base=H.PHONE, json={"username": user, "password": "no"})
+        _, r = H.login(user)
+        self.assertEqual(r.status_code, 429)
+        me.delete("/api/me", json={"password": H.PASSWORD})
+        H.signup(user)
+        _, r = H.login(user)
+        self.assertEqual(r.status_code, 200)
 
 
 class SessionTest(unittest.TestCase):
