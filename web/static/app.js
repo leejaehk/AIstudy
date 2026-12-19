@@ -1149,9 +1149,10 @@ $('#quiz-form').addEventListener('submit', async (e) => {
 /* 풀이 진행 */
 
 /* 문제 풀기 안의 세 화면: 과목 고르기 / 그 과목 목록 / 풀이 중 */
-/* ── 풀었던 문제 찾기 ───────────────────────────────────────
-   문제가 쌓이면 과목별 목록을 눈으로 훑어서는 못 찾는다. 문제·정답·해설에서
-   글자를 찾고, 최근에 푼 것을 위에 놓는다.                          */
+/* ── 풀었던 문제 찾기 (문제 기록 화면) ──────────────────────
+   문제가 쌓이면 목록을 눈으로 훑어서는 못 찾는다. 문제·정답·해설에서
+   글자를 찾고, 최근에 푼 것을 위에 놓는다. 푼 문제가 모이는 문제 기록
+   화면에 두고, '풀기' 를 누르면 문제 풀기 화면으로 가서 그 문제를 푼다. */
 
 function fillFindWhere() {
   const sel = $('#find-where');
@@ -1196,10 +1197,18 @@ function foundRow(item) {
   풀기.type = 'button';
   풀기.className = 'btn-sub find-solve';
   풀기.textContent = '풀기';
-  풀기.addEventListener('click', () => startQuiz([item]));
+  풀기.addEventListener('click', () => solveFound(item));
   li.appendChild(풀기);
 
   return li;
+}
+
+/* 찾은 문제 하나를 문제 풀기 화면에서 푼다. 오답 노트에 있으면 복습이라
+   횟수를 쓰지 않는다 (서버가 다시 정한다). */
+function solveFound(item) {
+  currentSubject = null;
+  go('quiz');
+  setTimeout(() => startQuizIfAllowed([item], !!item.wrong), 60);
 }
 
 function renderFound(data) {
@@ -1237,7 +1246,7 @@ on('#find-form', 'submit', async (e) => {
   const day = $('#find-day').value;
   const only = $('#find-where').value;
   if (!word && !day && !only) {
-    showMsg($('#quiz-msg'), '찾을 낱말이나 날짜를 적어 주세요');
+    showMsg($('#find-msg'), '찾을 낱말이나 날짜를 적어 주세요');
     return;
   }
   try {
@@ -1246,9 +1255,9 @@ on('#find-form', 'submit', async (e) => {
     if (day) q.set('day', day);
     if (only) q.set('only', only);
     renderFound(await api(`/api/quiz/search?${q}`));
-    showMsg($('#quiz-msg'), '');
+    showMsg($('#find-msg'), '');
   } catch (err) {
-    showMsg($('#quiz-msg'), err.message);
+    showMsg($('#find-msg'), err.message);
   }
 });
 
@@ -1263,14 +1272,9 @@ function showQuizView(view) {
   $('#quiz-home').hidden = view !== 'home';
   $('#quiz-play').hidden = view !== 'play';
 
-  // 찾기 칸은 과목을 고르기 전에도 뒤에도 보이지만, 문제를 푸는 동안에는
-  // 눈에 걸리므로 잠시 치운다
-  const 풀이중 = view === 'play';
-  $('#find-form').hidden = 풀이중;
-  if (풀이중) $('#find-result').hidden = true;
-  if (view === 'subjects') loadBooks();     // 과목 고르는 화면 아래 공개 문제집
-  if (view === 'subjects') {                // 다른 과목에 들어갈 때 지난 확인 목록을 치운다
-    $('#book-preview').hidden = true;
+  if (view === 'subjects') {
+    loadBooks();                            // 과목 고르는 화면 아래 공개 문제집
+    $('#book-preview').hidden = true;       // 다른 과목에 들어갈 때 지난 확인 목록을 치운다
     showMsg($('#book-form-msg'), '');
   }
 }
@@ -1676,20 +1680,6 @@ on('#review-start', 'click', () =>
   startReview(filterWrong((quizData.review || {}).due || [])));
 on('#wrong-start', 'click', () =>
   startReview(pickSubject(pickState(doneItems()))));
-
-/* 오답 노트에서 '문제 찾기' 를 누르면 문제 풀기의 찾기 칸으로 데려간다.
-   틀린 문제를 보다가 "그때 그 문제" 를 찾고 싶어지는 때가 많기 때문. */
-on('#wrong-find', 'click', () => {
-  currentSubject = null;
-  go('quiz');
-  setTimeout(() => {
-    const box = $('#find-word');
-    if (box) {
-      box.scrollIntoView({ block: 'center' });
-      box.focus();
-    }
-  }, 80);
-});
 
 /* ── 학습 계획 ─────────────────────────────────────────── */
 
