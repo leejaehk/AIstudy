@@ -165,7 +165,7 @@ def delete_me(user):
     if not users.check(user, body.get("password")):
         return jsonify({"error": "비밀번호가 맞지 않아요"}), 400
     if users.is_admin(user):
-        return jsonify({"error": "관리자 계정은 여기서 지울 수 없습니다"}), 400
+        return jsonify({"error": "관리자·서버장 계정은 여기서 지울 수 없습니다"}), 400
     users.remove(user)
     purge_user(user)
     session.clear()
@@ -404,7 +404,7 @@ def post_reset_password():
 
     left = reset_locked_for(username)
     if left:
-        return jsonify({"error": f"여러 번 틀렸습니다. {left // 60 + 1}분 뒤에 "
+        return jsonify({"error": f"여러 번 틀렸습니다. {(left + 59) // 60}분 뒤에 "
                                  f"다시 시도해 주세요"}), 429
 
     if not users.check_birth(username, body.get("birth")):

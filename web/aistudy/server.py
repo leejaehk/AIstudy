@@ -45,8 +45,8 @@ def load_secret():
             save_json(SECRET_PATH, {"key": key})
         except SaveError:
             # 서버는 켜지지만, 다시 켜면 로그인이 풀린다.
-            print("  [!] 로그인 열쇠를 저장하지 못해 서버를 다시 켜면 "
-                  "로그인이 풀립니다.", file=sys.stderr, flush=True)
+            print("  [!] Could not save the login key - everyone will be logged "
+                  "out when the server restarts.", file=sys.stderr, flush=True)
     return key
 
 # 화면(templates)과 static 은 web/ 바로 아래에 있다
@@ -162,14 +162,13 @@ def login_required(view):
         blocked = temp_password_block(user, view)
         if blocked:
             return blocked
-        answer = view(user, *args, **kwargs)
-        users.touch(user)
-        return answer
+        users.touch(user)              # 오늘 썼다고 먼저 적는다 (자동 갱신이 이것을 본다)
+        return view(user, *args, **kwargs)
     return wrapped
 
 
 def admin_required(view):
-    """관리자만 쓸 수 있는 API. 서버장이 관리자로 정한 계정만 통과합니다."""
+    """관리자만 쓸 수 있는 API. 서버장, 그리고 서버장이 관리자로 정한 계정이 통과합니다."""
     @functools.wraps(view)
     def wrapped(*args, **kwargs):
         user = session_user()
@@ -179,7 +178,7 @@ def admin_required(view):
         if blocked:
             return blocked
         if not users.is_admin(user):
-            return jsonify({"error": "관리자만 볼 수 있습니다"}), 403
+            return jsonify({"error": "관리자만 할 수 있습니다"}), 403
         return view(user, *args, **kwargs)
     return wrapped
 

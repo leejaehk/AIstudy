@@ -34,8 +34,7 @@ def verify_payment(order):
     GET https://api.tosspayments.com/v1/payments/orders/<주문번호> 를 부르고
     status 가 "DONE" 이면 True 를 돌려주면 됩니다.
     """
-    if order.get("provider") == "manual":
-        return None          # 사람이 확인해 줄 때까지 기다린다
+    # manual: 사람이 확인해 줄 때까지 기다린다. 결제사를 붙이면 여기에 조회를 적는다.
     return None
 
 
@@ -47,10 +46,12 @@ def apply_payment(order, provider_key=None):
     """
     if order.get("applied"):
         return order
+    # 회원 기간을 먼저 늘리고 나서 '반영함'으로 적는다. 거꾸로 하면 기간을
+    # 늘리다 저장에 실패했을 때, 돈은 냈는데 다시 반영할 수도 없게 된다.
+    users.set_member(order["user"], True, order["days"])
     payments.update(order["id"], status="paid", applied=True,
                     provider_key=provider_key or order.get("provider_key"),
                     paid_at=datetime.datetime.now().isoformat(timespec="seconds"))
-    users.set_member(order["user"], True, order["days"])
     return payments.find(order["id"])
 
 
@@ -201,7 +202,10 @@ def post_auto_renew(user):
     if plan is not None and (not isinstance(plan, str)
                              or plan not in PLAN_KEYS):
         return jsonify({"error": "없는 상품입니다"}), 400
-    users.set_renew(user, body.get("on"), plan)
+    try:
+        users.set_renew(user, body.get("on"), plan)
+    except ValueError as err:
+        return jsonify({"error": str(err)}), 400
     return jsonify(billing_payload(user))
 
 

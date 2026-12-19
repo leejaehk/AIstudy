@@ -176,7 +176,7 @@ def watch_idle():
         if _last_seen is None:
             continue  # 브라우저가 한 번도 안 붙었으면 기다린다
         if time.monotonic() - _last_seen > AUTO_STOP_SECONDS:
-            print("\n  창이 모두 닫혀 서버를 종료합니다.")
+            print("\n  All windows are closed - stopping the server.")
             os._exit(0)
 
 

@@ -192,9 +192,16 @@ def post_plans_auto(user):
 
     # 자정을 넘기면 끝 시각이 시작보다 앞서게 된다 (23:30 + 60분 → 00:30)
     sh, sm = (int(x) for x in start.split(":"))
-    if sh * 60 + sm + total > 24 * 60:
+    if sh * 60 + sm + total >= 24 * 60:       # 딱 자정(00:00)에 끝나도 시작보다 앞선다
         return jsonify({"error": "공부가 자정을 넘겨요. 시작 시각을 앞당기거나 "
                                  "하루 시간을 줄여 주세요"}), 400
+
+    # 계획 수 한도를 넘기면 중간에 멈춰서, 예전 계획만 지워지고 새 계획은 반만
+    # 들어간다. 그래서 걷어 내기 전에 자리가 있는지 먼저 본다.
+    keep = sum(1 for i in plans.all(user, every=True)["items"] if not i.get("auto"))
+    if keep + len(share) > plans.MAX_ITEMS:
+        return jsonify({"error": "계획이 너무 많아요. 안 쓰는 계획을 지운 뒤 "
+                                 "다시 짜 주세요"}), 400
 
     plans.clear_auto(user)                    # 전에 짜 둔 것을 걷어 낸다
     names = {s["id"]: s["name"] for s in mine}
@@ -269,10 +276,11 @@ def put_exam(user):
     if date:
         # 시험일을 옮기면 '시험까지' 짜 둔 계획도 새 날짜까지만 보이게 한다
         plans.set_auto_until(user, date)
+    gone = 0
     if not date:
         # 시험이 없어졌으니 '시험까지' 짜 둔 계획도 함께 치운다.
         # 직접 적은 계획은 건드리지 않는다.
-        plans.clear_auto(user)
+        gone = plans.clear_auto(user)
     data = plans_payload(user)
-    data["cleared"] = not date
+    data["cleared"] = gone            # 실제로 치운 계획 수 (없으면 0)
     return jsonify(data)

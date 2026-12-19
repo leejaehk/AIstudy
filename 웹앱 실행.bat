@@ -16,7 +16,7 @@ if errorlevel 1 (
     echo [!] Python not found on PATH.
     echo     https://www.python.org/downloads/
     echo.
-    pause
+    if /i not "%~1"=="auto" pause
     exit /b
 )
 
@@ -24,6 +24,13 @@ python -c "import flask" >nul 2>nul
 if errorlevel 1 (
     echo Installing Flask...
     python -m pip install flask
+    python -c "import flask" >nul 2>nul
+    if errorlevel 1 (
+        echo.
+        echo [!] Could not install Flask. Check the internet connection and try again.
+        if /i not "%~1"=="auto" pause
+        exit /b 1
+    )
 )
 
 set AISTUDY_SUPERVISED=1
@@ -47,7 +54,7 @@ echo.
 echo  [!] Port is already in use. The server seems to be running already.
 echo      Close the other server window first if you want to start a new one.
 echo.
-pause
+if /i not "%~1"=="auto" pause
 exit /b
 
 :stopped

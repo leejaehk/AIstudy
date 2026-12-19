@@ -299,9 +299,9 @@
       <button type="button" class="link-btn" id="logout">로그아웃</button>
       <span class="dot">·</span>
       <button type="button" class="link-btn" id="quit">앱 닫기</button>
-      <span class="dot" id="shutdown-dot" hidden>·</span>
       <span class="dot" id="restart-dot" hidden>·</span>
       <button type="button" class="link-btn" id="restart" hidden>서버 다시 켜기</button>
+      <span class="dot" id="shutdown-dot" hidden>·</span>
       <button type="button" class="link-btn danger" id="shutdown" hidden>서버 끄기</button>
     </div>
   </section>
@@ -482,7 +482,7 @@
         <span class="pay-mark">💳</span>
         <span class="pay-text" id="pay-text">결제하기</span>
       </button>
-      <p class="pay-safe">결제 후 바로 회원이 됩니다 · 언제든 그만둘 수 있어요</p>
+      <p class="pay-safe">입금이 확인되면 회원이 됩니다 · 언제든 그만둘 수 있어요</p>
 
       <label class="keep bill-auto">
         <input id="auto-renew" type="checkbox">
@@ -532,7 +532,7 @@
       <details class="card add-card" id="plan-add-box">
         <summary>계획 추가</summary>
         <form class="exam-body" id="plan-form">
-          <input id="plan-text" type="text" maxlength="60" required
+          <input id="plan-text" aria-label="계획 내용" type="text" maxlength="60" required
                  placeholder="무엇을 공부할까요?" autocomplete="off">
           <div class="add-row time-row">
             <input id="plan-time" type="time" aria-label="시작 시간">
@@ -559,7 +559,7 @@
       <details class="card exam-card" id="exam-card">
         <summary>시험일 정하고 계획 짜기</summary>
         <div class="exam-body">
-          <input id="exam-title" type="text" maxlength="20"
+          <input id="exam-title" aria-label="시험 이름" type="text" maxlength="20"
                  placeholder="예: 중간고사" autocomplete="off">
           <input id="exam-date" type="date" aria-label="시험 날짜">
 
@@ -569,7 +569,7 @@
           </label>
 
           <div id="exam-plan-box">
-            <label class="pick-label">하루에 얼마나 할까요</label>
+            <p class="pick-label">하루에 얼마나 할까요</p>
             <div class="time-pick">
               <select id="auto-hours" aria-label="시간"></select>
               <span class="pick-unit">시간</span>
@@ -577,7 +577,7 @@
               <span class="pick-unit">분</span>
             </div>
 
-            <label class="pick-label">몇 시부터 할까요</label>
+            <p class="pick-label">몇 시부터 할까요</p>
             <div class="time-pick">
               <select id="auto-ampm" aria-label="오전·오후">
                 <option value="am">오전</option>
@@ -596,10 +596,10 @@
             </select>
 
             <div id="share-box">
-              <label class="pick-label">어떤 과목을 몇 분씩 할까요</label>
+              <p class="pick-label">어떤 과목을 몇 분씩 할까요</p>
               <ul class="share-list" id="share-list"></ul>
               <p class="empty-note small" id="share-empty" hidden>
-                아직 넣은 과목이 없어요.<br>아래에서 골라 넣어 주세요.
+                아직 넣은 과목이 없어요.<br>아래에 과목 이름을 적어 넣어 주세요.
               </p>
 
               <div class="share-add">
@@ -677,10 +677,10 @@
           <ul class="subject-list" id="subject-edit-list"></ul>
 
           <form class="card add-card" id="subject-form">
-            <input id="sub-name" type="text" maxlength="20"
+            <input id="sub-name" aria-label="새 과목 이름" type="text" maxlength="20"
                    placeholder="새 과목 이름 (예: 물리학)" autocomplete="off">
             <div class="add-row">
-              <input id="sub-limit" type="number" min="0" max="999"
+              <input id="sub-limit" aria-label="하루 횟수" type="number" min="0" max="999"
                      placeholder="하루 횟수 (0 = 무제한)">
               <button class="btn-add" type="submit">추가</button>
             </div>
@@ -702,7 +702,7 @@
           <p class="tiny-label books-hint">다른 학생이 올린 문제를 내 과목으로 가져와 풀 수
             있어요. 내 문제를 올리려면 과목에 들어가서 <b>문제집으로 올리기</b>를 누르세요.</p>
           <form class="book-filter" id="book-filter">
-            <input id="book-q" type="search" maxlength="40" autocomplete="off"
+            <input id="book-q" aria-label="문제집 찾기" type="search" maxlength="40" autocomplete="off"
                    placeholder="이름·과목·아이디로 찾기">
             <div class="book-filter-row">
               <select id="book-level" aria-label="학교급"><option value="">모든 학교</option></select>
@@ -750,11 +750,11 @@
           </div>
 
           <form class="exam-body" id="quiz-form">
-            <input id="q-question" type="text" maxlength="300" required
+            <input id="q-question" aria-label="문제" type="text" maxlength="300" required
                    placeholder="문제 (예: 3의 제곱은?)" autocomplete="off">
-            <input id="q-answer" type="text" maxlength="300" required
+            <input id="q-answer" aria-label="정답" type="text" maxlength="300" required
                    placeholder="정답 (예: 9)" autocomplete="off">
-            <input id="q-note" type="text" maxlength="300"
+            <input id="q-note" aria-label="해설" type="text" maxlength="300"
                    placeholder="해설 (선택)" autocomplete="off">
             <label class="tiny-label">주된 과목 (다른 과목이 섞였을 때)
               <select id="q-main"></select>
@@ -764,7 +764,7 @@
           </form>
 
           <form class="exam-body" id="bulk-form" hidden>
-            <textarea id="bulk-text" rows="7" maxlength="8000"
+            <textarea id="bulk-text" aria-label="여러 문제 (한 줄에 하나)" rows="7" maxlength="8000"
               placeholder="한 줄에 하나씩, 문제와 정답을 / 로 나눠 적으세요&#10;&#10;3의 제곱은? / 9&#10;물의 화학식은? / H2O / 수소 둘에 산소 하나&#10;2+2 , 4"></textarea>
             <p class="tiny-label">쉼표나 탭으로 나눠도 됩니다. 세 번째 칸은 해설이에요.
               빈 줄과 <code>#</code> 로 시작하는 줄은 넘어갑니다.</p>
@@ -781,7 +781,7 @@
             <p class="tiny-label">이 과목의 문제(정답·해설 포함)를 공개 문제집으로 올려요.
               앱을 쓰는 모든 사람이 볼 수 있고, 목록에는 내 <b>아이디</b>가 보여요.
               내가 몇 번 틀렸는지 같은 기록은 올라가지 않아요.</p>
-            <input id="book-title" type="text" maxlength="40" required
+            <input id="book-title" aria-label="문제집 이름" type="text" maxlength="40" required
                    placeholder="문제집 이름 (예: 중1 영어 단어 1단원)" autocomplete="off">
             <button class="btn-sub" type="submit">올리기</button>
             <p class="plan-msg" id="book-form-msg" hidden></p>
@@ -802,7 +802,7 @@
 
         <div class="card play-card">
           <p class="play-q" id="play-q">문제</p>
-          <input id="play-input" type="text" maxlength="300"
+          <input id="play-input" aria-label="내 답" type="text" maxlength="300"
                  placeholder="정답을 입력하세요" autocomplete="off">
           <div class="play-result" id="play-result" hidden></div>
         </div>
@@ -814,7 +814,7 @@
       <p class="plan-msg" id="quiz-msg" hidden></p>
     </div>
 
-    <!-- 오답 노트 -->
+    <!-- 문제 기록 (오답 · 다시 맞힘 · 한 번에 맞힘, 복습, 찾기) -->
     <div class="panel" id="panel-wrong" hidden>
       <div class="card review-top">
         <p class="review-big" id="review-count">오늘 복습할 문제 0개</p>
@@ -824,7 +824,7 @@
 
       <!-- 풀었던 문제 찾기 — 푼 문제는 여기(문제 기록)에 모이므로 찾기도 여기서 -->
       <form class="card find-card" id="find-form">
-        <input id="find-word" type="search" maxlength="40" autocomplete="off"
+        <input id="find-word" aria-label="찾을 낱말" type="search" maxlength="40" autocomplete="off"
                placeholder="풀었던 문제 찾기 (문제 · 정답 · 해설에서)">
         <div class="add-row">
           <select id="find-where" aria-label="어디서 찾을지"></select>
@@ -871,7 +871,7 @@
     <div class="panel" id="panel-ask" hidden>
       <form class="card ask-card" id="ask-form">
         <!-- required 를 두면 브라우저 기본 경고가 떠서, 안내는 앱에서 한다 -->
-        <textarea id="ask-text" maxlength="500" rows="4"
+        <textarea id="ask-text" aria-label="질문" maxlength="500" rows="4"
                   placeholder="무엇이 궁금한가요?"></textarea>
         <button class="btn-add" type="submit">질문하기</button>
       </form>
@@ -885,15 +885,6 @@
       </p>
     </div>
 
-    <!-- 아직 만들지 않은 카드 -->
-    <div class="panel" id="panel-todo" hidden>
-      <div class="card detail-card">
-        <p class="detail-name" id="detail-name">화면</p>
-        <p class="detail-hint">이 자리에 기능을 구현하세요.<br>
-          <code id="detail-key">key</code></p>
-      </div>
-      <button class="btn-done" id="btn-done" hidden>사용</button>
-    </div>
   </section>
 
 </div>

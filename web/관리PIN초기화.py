@@ -52,7 +52,8 @@ def main():
         print(f"'{username}' 의 관리 PIN을 처음 PIN({DEFAULT_PIN})으로 돌렸습니다.")
     else:
         print(f"'{username}' 은(는) 이미 처음 PIN({DEFAULT_PIN})입니다.")
-    print("서버 PC의 브라우저에서 http://127.0.0.1:5000 으로 들어가 비밀번호와")
+    port = os.environ.get("AISTUDY_PORT", "5000")
+    print(f"서버 PC의 브라우저에서 http://127.0.0.1:{port} 으로 들어가 비밀번호와")
     print(f"PIN {DEFAULT_PIN} 으로 로그인한 뒤, '계정 설정 → 관리 PIN' 에서 새 PIN을 정하세요.")
     return 0
 

@@ -24,6 +24,18 @@ class SignupTest(unittest.TestCase):
         _, _, r = H.signup()
         self.assertEqual(r.status_code, 201)
 
+    def test_compact_birth_is_saved_normally(self):
+        from aistudy.stores import users
+        name = H.new_name()
+        r = H.client().post("/api/signup", environ_base=H.PHONE, json={
+            "username": name, "password": H.PASSWORD, "password2": H.PASSWORD,
+            "name": "a", "birth": "20100506", "level": "middle", "grade": 1})
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(users.get(name)["birth"], "2010-05-06")
+        r = H.client().post("/api/reset-password", environ_base=H.PHONE,
+                            json={"username": name, "birth": "2010-05-06"})
+        self.assertEqual(r.status_code, 200)
+
     def test_owner_name_only_from_server_pc(self):
         from aistudy.config import SERVER_OWNERS
         name = H.new_name("owner")

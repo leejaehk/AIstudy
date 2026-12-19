@@ -68,7 +68,7 @@ def save_json(path, data):
             os.remove(spare)   # 반쯤 쓴 임시 파일은 치운다
         except OSError:
             pass
-        print(f"  [!] 저장 실패: {os.path.basename(path)}: {err}",
+        print(f"  [!] Save failed: {os.path.basename(path)}: {err}",
               file=sys.stderr, flush=True)
         raise SaveError(os.path.basename(path)) from err
 

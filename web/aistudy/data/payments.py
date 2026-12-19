@@ -8,7 +8,7 @@ from aistudy.config import PAYMENTS_PATH, PAYMENT_PROVIDER
 from aistudy.storage import find_by_id, load_json, save_json
 
 
-# --- 결제 (계정별) ----------------------------------------------------------
+# --- 결제 (모든 사람의 주문을 한 파일에) ----------------------------------------------------------
 
 class Payments:
     """결제 주문을 남긴다. 한 건은 이런 꼴입니다.

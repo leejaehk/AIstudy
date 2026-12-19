@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""계정 저장 — accounts.json 의 관리자 / 회원 / 비회원 칸"""
+"""계정 저장 — accounts.json 의 서버장 / 관리자 / 회원 / 비회원 칸"""
 
 import datetime
 import os
@@ -207,12 +207,12 @@ class Users:
     def _default_pin(row):
         row["pin"] = generate_password_hash(DEFAULT_PIN)
         row["pin_default"] = True       # 아직 처음 PIN 이다 → 바꾸라고 알린다
-        row["pin_changed_at"] =             datetime.datetime.now().isoformat(timespec="seconds")
+        row["pin_changed_at"] = datetime.datetime.now().isoformat(timespec="seconds")
 
     def add(self, username, password, name, birth, level, grade):
         """만들면 아이디를 돌려주고, 문제가 있으면 ValueError."""
         if not USERNAME_RE.match(username or ""):
-            raise ValueError("아이디는 2~20자의 한글·영문·숫자로 지어 주세요")
+            raise ValueError("아이디는 2~20자의 한글·영문·숫자(그리고 . _ -)로 지어 주세요")
         name = name if isinstance(name, str) else ""
         if not name.strip():
             raise ValueError("이름을 입력해 주세요")
@@ -309,10 +309,15 @@ class Users:
 
         today = datetime.date.today()
         state = self.member_state(row)
-        start = (_day(state["until"]) or today
-                 if state["active"] else today)      # 남았으면 그 뒤로 이어서
+        # member_until 은 '이날까지 회원'이다. 그래서 처음이면 오늘부터 days 일
+        # (오늘 + days - 1 까지), 남아 있으면 그 마지막 날 뒤로 days 일을 잇는다.
+        # 예전에는 처음 결제도 오늘 + days 까지라 하루를 더 주었다.
+        if state["active"]:
+            until = (_day(state["until"]) or today) + datetime.timedelta(days=days)
+        else:
+            until = today + datetime.timedelta(days=days - 1)
         row["member"] = True
-        row["member_until"] = (start + datetime.timedelta(days=days)).isoformat()
+        row["member_until"] = until.isoformat()
         row["member_since"] = (row.get("member_since") if state["active"]
                                else today.isoformat())
         self._save(data)
@@ -372,7 +377,9 @@ class Users:
         """기간이 끝나면 자동으로 다시 결제할지, 무엇으로 할지."""
         data = self._load_for(username)
         if on is not None:
-            data[username]["auto_renew"] = bool(on)
+            if not isinstance(on, bool):    # "false" 같은 글이 '켜기'가 되지 않게
+                raise ValueError("자동 갱신은 켜기/끄기로 보내 주세요")
+            data[username]["auto_renew"] = on
         if plan is not None:
             data[username]["renew_plan"] = plan
         self._save(data)
@@ -433,8 +440,6 @@ class Users:
 
     def set_password(self, username, password):
         valid_password(password)
-        if password == TEMP_PASSWORD:
-            raise ValueError("임시 비밀번호와 다른 비밀번호로 지어 주세요")
         data = self._load_for(username)
         data[username]["password"] = generate_password_hash(password)
         data[username].pop("pw_temp_until", None)   # 이제 임시 비밀번호가 아니다
@@ -548,4 +553,5 @@ def valid_birth(value):
         raise ValueError("생년월일이 오늘보다 뒤일 수는 없습니다")
     if day.year < 1900:
         raise ValueError("생년월일을 다시 확인해 주세요")
-    return value
+    # '20100506' 처럼 붙여 써도 '2010-05-06' 꼴로 저장한다 (본인 확인 때 비교하므로)
+    return day.isoformat()

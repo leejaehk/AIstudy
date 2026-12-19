@@ -7,7 +7,7 @@ from flask import jsonify
 
 from aistudy.limits import user_subjects
 from aistudy.server import app, login_required
-from aistudy.stores import stats, subjects
+from aistudy.stores import stats
 
 
 # --- 공부 기록 API ----------------------------------------------------------

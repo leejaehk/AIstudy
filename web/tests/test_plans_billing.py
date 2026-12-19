@@ -51,6 +51,50 @@ class PlanTest(unittest.TestCase):
                 self.assertLess(c.open(path, method=method, json=body).status_code, 500)
 
 
+class FixedBugsTest(unittest.TestCase):
+    def test_auto_plan_near_limit_keeps_old_plans(self):
+        c, user, _ = H.signup()
+        c.put("/api/exam", json={"title": "기말", "date": day(30)})
+        c.post("/api/plans/auto", json={"minutes": 60, "start": "19:00", "repeat": "daily"})
+        before = len(plans.all(user, every=True)["items"])
+        row = plans._load(user)
+        while len(row["items"]) < plans.MAX_ITEMS:          # 계획을 한도까지 채운다
+            row["items"].append({"id": f"x{len(row['items'])}", "text": "채움", "repeat": "",
+                                 "done_days": None, "done_at": None, "auto": False})
+        plans._save(user, row)
+        r = c.post("/api/plans/auto", json={"minutes": 120, "start": "18:00", "repeat": "daily"})
+        self.assertEqual(r.status_code, 400)
+        autos = [i for i in plans.all(user, every=True)["items"] if i.get("auto")]
+        self.assertTrue(autos)                               # 예전 자동 계획이 남아 있다
+        self.assertGreaterEqual(before, 1)
+
+    def test_midnight_exactly_refused(self):
+        c, _, _ = H.signup()
+        c.put("/api/exam", json={"title": "기말", "date": day(30)})
+        r = c.post("/api/plans/auto", json={"minutes": 20, "start": "23:40", "repeat": "daily"})
+        self.assertEqual(r.status_code, 400)
+
+    def test_untick_does_not_happen_when_repeat_stays_off(self):
+        c, user, _ = H.signup()
+        c.post("/api/plans", json={"text": "숙제"})
+        pid = plans.all(user)["items"][0]["id"]
+        c.patch(f"/api/plans/{pid}", json={"done": True})
+        c.patch(f"/api/plans/{pid}", json={"text": "숙제2", "repeat": ""})
+        self.assertTrue(plans.all(user)["items"][0]["done_at"])
+
+    def test_auto_renew_text_false_refused(self):
+        c, user, _ = H.signup()
+        self.assertEqual(c.post("/api/billing/auto-renew", json={"on": "false"}).status_code, 400)
+        from aistudy.stores import users
+        self.assertFalse(users.get(user).get("auto_renew"))
+
+    def test_home_goal_uses_real_limit(self):
+        c, _, _ = H.signup()
+        c.patch("/api/subjects/korean", json={"limit": 999})
+        data = c.get("/api/usage").get_json()
+        self.assertEqual(data["goal"], sum(s["limit"] for s in data["subjects"]))
+
+
 class ExamPlanTest(unittest.TestCase):
     def setUp(self):
         self.c, self.user, _ = H.signup()
@@ -120,7 +164,7 @@ class BillingTest(unittest.TestCase):
         self.assertEqual(owner.post(f"/api/admin/payments/{order}/confirm").status_code, 400)
         me = c.get("/api/me").get_json()
         self.assertTrue(me["member"])
-        self.assertEqual(me["member_until"], day(30))
+        self.assertEqual(me["member_until"], day(29))   # 오늘부터 30일 (오늘 포함)
 
     def test_wrong_types_never_crash(self):
         c, _, _ = H.signup()

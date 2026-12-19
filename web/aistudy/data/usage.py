@@ -11,7 +11,7 @@ from aistudy.storage import UserFile, today_str
 class Usage(UserFile):
     """카드별로 오늘 몇 번 썼는지를 계정마다 따로 저장.
 
-    홈 화면의 '오늘 사용횟수' 카드는 HOME_COUNT_KEY(문제 풀기)만 셉니다.
+    홈 화면은 과목별 문제 풀기 횟수(quiz:과목)를 모두 더해 보여 줍니다.
     날짜가 바뀌면 모두 0부터 다시 셉니다.
     """
 
@@ -40,6 +40,3 @@ class Usage(UserFile):
         self.write(user, counts)
         return counts
 
-    def reset(self, user):
-        self.write(user, {})
-        return {}

@@ -2,7 +2,6 @@
 """학습 계획과 시험일 (계정별)"""
 
 import datetime
-import time
 import uuid
 
 from aistudy.config import PLANS_PATH
@@ -152,7 +151,8 @@ class Plans(UserFile):
                                      if item.get("done_at") == today_str()
                                      else [])
                 item["done_at"] = None
-            elif not repeat:
+            elif not repeat and item.get("done_days") is not None:
+                # 되풀이를 끄면 오늘 끝낸 것만 이어 간다 (원래 한 번짜리면 그대로)
                 item["done_at"] = (today_str() if today_str() in
                                    (item.get("done_days") or []) else None)
                 item["done_days"] = None

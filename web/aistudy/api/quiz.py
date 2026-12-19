@@ -388,7 +388,8 @@ def read_bulk(text):
                         "why": "문제와 정답을 / 로 나눠 주세요"})
             continue
         rows.append({"question": parts[0], "answer": parts[1],
-                     "note": (parts[2] if len(parts) > 2 else "") or None})
+                     "note": (parts[2] if len(parts) > 2 else "") or None,
+                     "line": no})          # 못 넣었을 때 몇 번째 줄인지 알려 주려고
     return rows, bad
 
 
@@ -416,9 +417,9 @@ def post_quiz_bulk(user):
     row = users.get(user) or {}
     here = subjects.find(user, subject) or {}
     added, guessed = 0, {}
-    for one in rows:
+    for at, one in enumerate(rows):
         if room is not None and added >= room:
-            bad.append({"line": None, "text": one["question"][:40],
+            bad.append({"line": one["line"], "text": one["question"][:40],
                         "why": "오늘 몫을 다 써서 넣지 못했어요"})
             continue
         main = None
@@ -433,8 +434,10 @@ def post_quiz_bulk(user):
             quiz.add(user, subject, one["question"], one["answer"],
                      one["note"], row.get("level"), row.get("grade"), main)
         except ValueError as err:
-            bad.append({"line": None, "text": one["question"][:40],
-                        "why": str(err)})
+            # 문제 수 한도에 닿았다: 이 줄과 남은 줄을 모두 알려 준다
+            for rest in rows[at:]:
+                bad.append({"line": rest["line"], "text": rest["question"][:40],
+                            "why": str(err)})
             break
         usage.add(user, "make")
         stats.add(user, made=1)
@@ -444,6 +447,8 @@ def post_quiz_bulk(user):
     data["added"] = added
     data["skipped"] = bad
     data["guessed_counts"] = guessed
+    if not added:
+        data["error"] = "한 문제도 넣지 못했어요. 아래에서 줄마다 까닭을 확인해 주세요"
     return jsonify(data), 201 if added else 400
 
 

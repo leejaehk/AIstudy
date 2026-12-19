@@ -30,7 +30,7 @@ def usage_payload(user):
     free = users.is_member(user)      # 회원·관리자는 한도가 없다
     mine = user_subjects(user)
     solved = sum(v for k, v in counts.items() if k.startswith("quiz:"))
-    goal = sum(s["limit"] for s in mine) or 1
+    goal = None                          # 아래에서 과목별로 실제 한도를 더한다
 
     def one(s):
         used = counts.get(quiz_key(s["id"]), 0)
@@ -39,6 +39,10 @@ def usage_payload(user):
         return {**s, "used": used, "limit": limit, "own_limit": s["limit"],
                 "left": None if endless else max(0, limit - used)}
 
+    rows = [one(s) for s in mine]
+    # 홈 화면의 목표: 과목마다 실제로 풀 수 있는 횟수를 더한다. 비회원이 999로
+    # 적어 두어도 5번이다. 무제한(0)인 과목은 스스로 정한 횟수(없으면 기본)로 센다.
+    goal = sum(r["limit"] or r["own_limit"] or SUBJECT_LIMIT for r in rows) or 1
     state = users.member_state(users.get(user))
     tomorrow = datetime.date.today() + datetime.timedelta(days=1)
     return {
@@ -56,7 +60,7 @@ def usage_payload(user):
         "make_limit": None if (free or not MAKE_DAILY_LIMIT)
                       else MAKE_DAILY_LIMIT,
         "make_used": counts.get("make", 0),
-        "subjects": [one(s) for s in mine],
+        "subjects": rows,
         "done": min(goal, solved),
         "goal": goal,
     }

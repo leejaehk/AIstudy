@@ -36,8 +36,10 @@ async function api(path, method = 'GET', body) {
   // 쓰던 도중 로그인이 풀렸으면 로그인 화면으로 돌려보낸다.
   // 로그인·재설정 화면에서 틀린 경우(me.user 가 없음)는 메시지만 보여준다.
   if (res.status === 401 && me.user) {
-    me = { user: null, has_users: true };
+    signedOut(true);
     go('login');
+    // 왜 풀렸는지(예: 임시 비밀번호 시간이 지남) 로그인 화면에 보여 준다
+    if (data.error && data.error !== '로그인이 필요합니다') authError($('#li-msg'), data.error);
   }
   if (res.status === 403 && data.must_change && me.user) {
     me.pw_temp = true;
@@ -161,6 +163,37 @@ function go(route) {
 }
 
 window.addEventListener('hashchange', render);
+
+/* 로그아웃·계정 삭제·로그인 풀림 때 부른다. 다음 사람이 앞 사람의 화면
+   (찾은 문제, 고른 과목, 시험 과목, 문제집 거르기, 재던 시간 등)을 보지 않게
+   비우고, 색도 기본으로 돌린다. 학교 목록(levels)은 가입 화면에 필요해 남긴다. */
+function signedOut(hasUsers) {
+  me = { user: null, has_users: hasUsers, levels: me.levels };
+  applyTheme(DEFAULT_THEME);
+  applyDark(DEFAULT_DARK);
+  if (재는중) { clearInterval(재는중.박자); 재는중 = null; }
+  currentSubject = null;
+  pendingStart = null;
+  quizData = { items: [], wrong: [], total: 0 };
+  queue = [];
+  wrongFilter = '';
+  stateFilter = '';
+  넣은과목 = [];
+  모든과목 = [];
+  bookOwner = '';
+  bookPage = { offset: 0, items: [] };
+  ['#find-word', '#find-day', '#book-q', '#exam-title', '#exam-date'].forEach((sel) => {
+    const el = $(sel);
+    if (el) el.value = '';
+  });
+  ['#book-level', '#book-subject'].forEach((sel) => { $(sel).value = ''; });
+  $('#book-sort').value = 'new';
+  $('#book-view').value = 'all';
+  $('#find-result').hidden = true;
+  $('#find-list').textContent = '';
+  $('#similar-list').textContent = '';
+  $('#book-list').textContent = '';
+}
 
 // 누가 로그인해 있는지 먼저 확인한 뒤 화면을 그린다
 async function start() {
@@ -350,9 +383,7 @@ $('#logout').addEventListener('click', async () => {
   } catch (err) {
     // 서버에 못 닿아도 화면에서는 로그아웃한 것으로 둔다
   }
-  me = { user: null, has_users: true };
-  applyTheme(DEFAULT_THEME);   // 다음 사람을 위해 기본 색으로
-  applyDark(DEFAULT_DARK);
+  signedOut(true);
   document.querySelectorAll('.auth-card input').forEach((i) => {
     if (i.type !== 'checkbox') i.value = '';
   });
@@ -441,8 +472,8 @@ $('#shutdown').addEventListener('click', async () => {
 });
 
 /* ── 오늘 사용횟수 ─────────────────────────────────────────
-   홈 카드는 '문제 만들기'를 쓸 때만 올라간다. 오답 노트·AI 질문·
-   학습 계획 체크는 이 숫자에 영향을 주지 않는다.                 */
+   과목마다 오늘 몇 번 풀었는지·남았는지. 복습·AI 질문·학습 계획 체크는
+   이 숫자에 들어가지 않는다.                                        */
 
 let usage = { counts: {}, done: 0, goal: 5 };
 
@@ -464,8 +495,7 @@ function renderUsage() {
 /* ── 카드 → 상세 화면 ──────────────────────────────────── */
 
 // 카드마다 어떤 화면(panel)을 보여줄지
-const PANELS = ['panel-plan', 'panel-quiz', 'panel-wrong', 'panel-ask',
-                'panel-todo'];
+const PANELS = ['panel-plan', 'panel-quiz', 'panel-wrong', 'panel-ask'];
 const PANEL_OF = { plan: 'panel-plan', quiz: 'panel-quiz',
                    wrong: 'panel-wrong', ask: 'panel-ask' };
 
@@ -476,14 +506,16 @@ function openDetail({ key, title, color }, sub) {
   $('#ask-count').hidden = true;
   $('#quiz-left').hidden = true;
 
-  const panel = PANEL_OF[key] || 'panel-todo';
+  const panel = PANEL_OF[key];
   PANELS.forEach((id) => { $(`#${id}`).hidden = id !== panel; });
 
   if (key === 'plan') {
     loadPlans();
   } else if (key === 'quiz') {
-    currentSubject = SUBJECT_NAMES[sub] ? sub : null;
-    if (currentSubject) {
+    // 새로고침하면 과목 이름을 아직 모를 수 있다. 그래도 그 과목으로 열고,
+    // 없는 과목이면 서버가 알려 준다.
+    currentSubject = sub || null;
+    if (currentSubject && SUBJECT_NAMES[currentSubject]) {
       $('#detail-title').textContent = `${SUBJECT_NAMES[currentSubject]} 문제`;
     }
     loadQuiz();
@@ -491,17 +523,6 @@ function openDetail({ key, title, color }, sub) {
     loadQuiz();
   } else if (key === 'ask') {
     loadAsks();
-  } else {
-    // 아직 안 만든 카드
-    $('#detail-name').textContent = `'${title}' 화면`;
-    $('#detail-key').textContent = `key = "${key}"`;
-    const btn = $('#btn-done');
-    btn.hidden = key !== 'ask';
-    btn.dataset.key = key;
-    if (key === 'ask') {
-      btn.textContent = '질문하기';
-      showAskCount();
-    }
   }
 }
 
@@ -611,6 +632,9 @@ $('#ask-form').addEventListener('submit', async (e) => {
     showMsg($('#ask-msg'), '질문을 입력해 주세요');
     return;   // 빈 칸이면 보내지 않는다 = 횟수도 안 오른다
   }
+  const sendBtn = e.submitter || e.target.querySelector('[type="submit"]');
+  if (sendBtn && sendBtn.disabled) return;      // 두 번 눌러도 한 번만 보낸다
+  if (sendBtn) sendBtn.disabled = true;
   try {
     const data = await api('/api/asks', 'POST', { text });
     usage = data.usage;
@@ -619,18 +643,22 @@ $('#ask-form').addEventListener('submit', async (e) => {
     showMsg($('#ask-msg'), '');
   } catch (err) {
     showMsg($('#ask-msg'), err.message);
+  } finally {
+    if (sendBtn) sendBtn.disabled = false;
   }
 });
 
-/* ── 문제 풀기 / 오답 노트 ─────────────────────────────────
-   두 화면이 같은 문제 목록을 본다. 틀리면 오답 노트에 들어가고,
-   오답 노트에서 다시 맞히면 빠진다.                              */
+/* ── 문제 풀기 / 문제 기록 ─────────────────────────────────
+   두 화면이 같은 문제 목록을 본다. 틀리면 '오답'이 되어 복습 대상이 되고,
+   복습 간격대로 다 맞히면 '다시 맞힘'으로 옮겨진다.               */
 
 let quizData = { items: [], wrong: [], total: 0 };
 let currentSubject = null;   // 지금 보고 있는 과목 (null 이면 과목 고르기)
 let queue = [];        // 지금 푸는 문제들
 let queueAt = 0;       // 몇 번째를 풀고 있는지
 let graded = false;    // 이번 문제를 채점했는지
+let grading = false;   // 채점 요청을 보내는 중인지 (두 번 누르기 막기)
+let pendingStart = null;  // 문제 풀기 화면을 연 뒤 곧바로 풀 문제 { items, review }
 
 let mySubjects = [];                  // 내 과목 목록 (사람마다 다름)
 const SUBJECT_NAMES = {};             // id -> 이름
@@ -647,8 +675,16 @@ async function loadQuiz(keepView) {
     quizData = await api(path);
     if (quizData.usage) usage = quizData.usage;
     renderQuiz();
-    if (!keepView) showQuizHome();
     showMsg($('#quiz-msg'), '');
+    if (pendingStart) {
+      // 복습 시작·찾은 문제 풀기: 다 불러온 뒤에 시작한다. 예전에는 잠깐 기다렸다
+      // 시작해서, 불러오기가 늦으면 풀기 화면이 열렸다가 바로 닫혔다.
+      const { items, review } = pendingStart;
+      pendingStart = null;
+      startQuizIfAllowed(items, review);
+    } else if (!keepView) {
+      showQuizHome();
+    }
   } catch (err) {
     showMsg($('#quiz-msg'), '문제를 불러오지 못했어요.');
   }
@@ -851,6 +887,7 @@ on('#bulk-form', 'submit', async (e) => {
     bulkReport(data);
     renderQuiz();
   } catch (err) {
+    if (err.data && err.data.skipped) bulkReport(err.data);   // 몇 번째 줄이 왜 안 됐는지
     showMsg($('#bulk-msg'), err.message);
   } finally {
     btn.disabled = false;
@@ -906,7 +943,7 @@ function dueLabel(item) {
   return `${n}일 뒤 복습`;
 }
 
-/* 오답 노트 위쪽 — 오늘 복습할 것 */
+/* 문제 기록 위쪽 — 오늘 복습할 것 */
 let wrongFilter = '';       // 문제 기록에서 보고 있는 과목 ('' = 전체)
 let stateFilter = '';       // 상태 ('' = 전체 | wrong | fixed | clean)
 
@@ -1126,6 +1163,9 @@ async function removeQuiz(item) {
 
 $('#quiz-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  const sendBtn = e.submitter || e.target.querySelector('[type="submit"]');
+  if (sendBtn && sendBtn.disabled) return;      // 두 번 눌러도 한 번만 보낸다
+  if (sendBtn) sendBtn.disabled = true;
   try {
     quizData = await api('/api/quiz', 'POST', {
       subject: currentSubject,
@@ -1143,6 +1183,8 @@ $('#quiz-form').addEventListener('submit', async (e) => {
       : '');
   } catch (err) {
     showMsg($('#quiz-msg'), err.message);
+  } finally {
+    if (sendBtn) sendBtn.disabled = false;
   }
 });
 
@@ -1187,7 +1229,7 @@ function foundRow(item) {
   기록.textContent = [
     item.last_at ? `${item.last_at}에 품` : '아직 안 풀었어요',
     item.tries ? `${item.tries}번 풀어 ${item.misses || 0}번 틀림` : null,
-    item.wrong ? '오답 노트에 있음' : null,
+    item.wrong ? '오답 (복습할 문제)' : null,
   ].filter(Boolean).join(' · ');
   body.appendChild(기록);
 
@@ -1203,12 +1245,12 @@ function foundRow(item) {
   return li;
 }
 
-/* 찾은 문제 하나를 문제 풀기 화면에서 푼다. 오답 노트에 있으면 복습이라
+/* 찾은 문제 하나를 문제 풀기 화면에서 푼다. 오답이면 복습이라
    횟수를 쓰지 않는다 (서버가 다시 정한다). */
 function solveFound(item) {
   currentSubject = null;
-  go('quiz');
-  setTimeout(() => startQuizIfAllowed([item], !!item.wrong), 60);
+  pendingStart = { items: [item], review: !!item.wrong };
+  go('quiz');                       // 문제를 다 불러오면 loadQuiz 가 시작한다
 }
 
 function renderFound(data) {
@@ -1272,10 +1314,12 @@ function showQuizView(view) {
   $('#quiz-home').hidden = view !== 'home';
   $('#quiz-play').hidden = view !== 'play';
 
-  if (view === 'subjects') {
-    loadBooks();                            // 과목 고르는 화면 아래 공개 문제집
-    $('#book-preview').hidden = true;       // 다른 과목에 들어갈 때 지난 확인 목록을 치운다
+  if (view === 'subjects') loadBooks();     // 과목 고르는 화면 아래 공개 문제집
+  if (view !== 'play') {                    // 다른 과목으로 오갈 때 지난 결과를 치운다
+    $('#book-preview').hidden = true;
     showMsg($('#book-form-msg'), '');
+    showMsg($('#bulk-msg'), '');
+    $('#bulk-bad').hidden = true;
   }
 }
 
@@ -1376,7 +1420,7 @@ function bookRow(book, data) {
 
   const notes = [];
   if (!book.verified) notes.push('⚠️ 내용이 올릴 때와 달라졌어요(손상). 가져올 수 없어요.');
-  if (book.hidden) notes.push(`🚫 신고가 ${data.hide_after}건 넘게 쌓여 다른 사람에게는 안 보여요.`
+  if (book.hidden) notes.push(`🚫 신고가 ${data.hide_after}건 이상 쌓여 다른 사람에게는 안 보여요.`
     + ' 관리자가 확인하고 있어요.');
   if (book.can_manage && book.reports) {
     notes.push(`신고 ${book.reports}건`
@@ -1406,7 +1450,8 @@ function bookRow(book, data) {
     // 어느 과목에 넣을지 — 기본은 같은 이름 과목, 없으면 기타
     const where = document.createElement('select');
     where.className = 'book-where';
-    where.appendChild(new Option(`자동 (${book.subject_name || '기타'} 또는 기타)`, ''));
+    const same = book.subject_name && book.subject_name !== '기타';
+    where.appendChild(new Option(same ? `자동 (${book.subject_name} 또는 기타)` : '자동 (기타)', ''));
     mySubjects.forEach((sub) => where.appendChild(new Option(sub.name, sub.id)));
     tools.appendChild(where);
     button(book.taken_by_me ? '다시 가져오기' : '가져오기', '',
@@ -1572,10 +1617,6 @@ function showQuizHome() {
   showQuizView(currentSubject ? 'home' : 'subjects');
 }
 
-document.querySelectorAll('.subject-card').forEach((el) => {
-  el.addEventListener('click', () => go(`quiz/${el.dataset.subject}`));
-});
-
 $('#quiz-back').addEventListener('click', () => go('quiz'));
 
 function startQuiz(items) {
@@ -1599,8 +1640,11 @@ function showQuestion() {
 }
 
 async function checkAnswer() {
+  if (grading) return;              // 두 번 눌러도 한 번만 채점한다
   const item = queue[queueAt];
   const box = $('#play-result');
+  grading = true;
+  $('#play-check').disabled = true;
   try {
     const res = await api(`/api/quiz/${item.id}/grade`, 'POST',
                           { given: $('#play-input').value });
@@ -1632,7 +1676,7 @@ async function checkAnswer() {
     if (res.review) {          // 복습으로 푼 문제 — 다음에 언제 볼지 알려 준다
       const next = make('p', 'note');
       if (res.graduated) {
-        next.textContent = '다 외웠어요! 오답 노트에서 빠집니다';
+        next.textContent = '다 외웠어요! 오답에서 빠지고 다시 맞힘으로 옮겨집니다';
       } else if (res.correct) {
         const days = daysUntil(res.due);
         next.textContent = `복습 ${res.stage} / ${res.steps} · `
@@ -1657,6 +1701,9 @@ async function checkAnswer() {
     // 하루 한도를 다 쓴 경우 등 — 풀이를 멈추고 목록으로 돌아간다
     await loadQuiz();
     showMsg($('#quiz-msg'), err.message);
+  } finally {
+    grading = false;
+    $('#play-check').disabled = false;
   }
 }
 
@@ -1698,10 +1745,9 @@ $('#play-quit').addEventListener('click', finishQuiz);
 $('#quiz-start').addEventListener('click', () => startQuizIfAllowed(quizData.items));
 function startReview(items) {
   // 오답은 과목이 섞여 있으므로, 문제 풀기 화면에서 그대로 이어 푼다
-  const list = items.slice();
   currentSubject = null;
-  go('quiz');
-  setTimeout(() => startQuizIfAllowed(list, true), 60);
+  pendingStart = { items: items.slice(), review: true };
+  go('quiz');                       // 문제를 다 불러오면 loadQuiz 가 시작한다
 }
 
 on('#review-start', 'click', () =>
@@ -1824,10 +1870,10 @@ function renderStatBars(data) {
     ? `${Math.floor(주분 / 60)}시간 ${주분 % 60 ? `${주분 % 60}분` : ''}`.trim()
     : `${주분}분`;
   $('#stat-week').textContent = w.solved
-    ? `이번 주 ${w.solved}문제 · 정답률 ${data.week_rate}%`
+    ? `최근 7일 ${w.solved}문제 · 정답률 ${data.week_rate}%`
       + (주분 ? ` · 공부 ${주시간}` : '')
       + (w.asked ? ` · 질문 ${w.asked}번` : '')
-    : '이번 주에는 아직 푼 문제가 없어요';
+    : '최근 7일 동안 아직 푼 문제가 없어요';
 }
 
 function renderStatSubjects(data) {
@@ -1900,7 +1946,10 @@ function renderPlans({ exam, items, repeats }) {
 
   $('#plan-empty').hidden = items.length > 0;
 
-  if (exam) {
+  // 시험일 칸을 채운다. 다만 지금 적고 있는 중이면(칸에 커서가 있으면)
+  // 덮어쓰지 않는다 — 시간 재기 등으로 다시 그릴 때 적던 것이 지워졌다.
+  const typing = [$('#exam-title'), $('#exam-date')].includes(document.activeElement);
+  if (exam && !typing) {
     $('#exam-title').value = exam.title || '';
     $('#exam-date').value = exam.date || '';
   }
@@ -1914,12 +1963,6 @@ function doneHeading(count) {
 
 function renderDday(exam) {
   const el = $('#dday');
-
-  // 이미 정해 둔 시험일을 칸에 채워 둔다 (고치기 쉽게)
-  if (exam && !$('#exam-date').value) {
-    $('#exam-title').value = exam.title || '';
-    $('#exam-date').value = exam.date || '';
-  }
 
   if (!exam || exam.days_left === undefined) {
     el.hidden = true;
@@ -1995,7 +2038,7 @@ async function 시간멈추기() {
   const { id, 시작, 박자 } = 재는중;
   clearInterval(박자);
   재는중 = null;
-  const 분 = Math.round((Date.now() - 시작) / 60000);
+  const 분 = Math.floor((Date.now() - 시작) / 60000);
   if (분 < 1) {
     showPlanError('1분이 안 되어 적지 않았어요');
     loadPlans();
@@ -2097,6 +2140,9 @@ $('#plan-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const text = $('#plan-text').value.trim();
   if (!text) return;
+  const sendBtn = e.submitter || e.target.querySelector('[type="submit"]');
+  if (sendBtn && sendBtn.disabled) return;      // 두 번 눌러도 한 번만 보낸다
+  if (sendBtn) sendBtn.disabled = true;
   try {
     renderPlans(await api('/api/plans', 'POST', {
       text,
@@ -2111,6 +2157,8 @@ $('#plan-form').addEventListener('submit', async (e) => {
     showPlanError('');
   } catch (err) {
     showPlanError(err.message);
+  } finally {
+    if (sendBtn) sendBtn.disabled = false;
   }
 });
 
@@ -2360,7 +2408,7 @@ $('#exam-save').addEventListener('click', async (e) => {
 
     if (!날) {
       showMsg($('#auto-msg'), data.cleared
-        ? '시험일을 지웠어요. 시험까지 짜 둔 계획도 함께 치웠습니다'
+        ? `시험일을 지웠어요. 시험까지 짜 둔 계획 ${data.cleared}개도 함께 치웠습니다`
         : '시험일을 지웠어요');
       return;
     }
@@ -2383,35 +2431,11 @@ $('#exam-save').addEventListener('click', async (e) => {
     const 짜인것 = (data.made || [])
       .map((m) => `${m.name} ${m.minutes}분`).join(' · ');
     showMsg($('#auto-msg'),
-            `시험까지 ${data.days_left}일 — ${짜인것} 로 짰어요`);
+            `시험까지 ${data.days_left}일 — ${짜인것}으로 짰어요`);
   } catch (err) {
     showMsg($('#auto-msg'), err.message);
   } finally {
     btn.disabled = false;
-  }
-});
-
-/* ── 사용 버튼 (아직 안 만든 카드용 임시 동작) ─────────────
-   실제 기능이 붙으면 이 버튼 대신 그 기능이 횟수를 올리면 된다. */
-
-$('#btn-done').addEventListener('click', async (e) => {
-  const btn = e.currentTarget;
-  const key = btn.dataset.key;
-  btn.disabled = true;
-  try {
-    usage = await api(`/api/usage/${key}`, 'POST');
-    if (key === 'ask') {
-      renderAskCount();   // 화면에 남아 위쪽 횟수만 올린다
-    } else {
-      renderUsage();
-      go('home');
-      btn.disabled = false;
-    }
-  } catch (err) {
-    // 하루 한도를 다 썼거나 저장에 실패한 경우
-    $('#ask-count').textContent = err.message;
-    $('#ask-count').hidden = false;
-    btn.textContent = '오늘 질문을 다 썼어요';
   }
 });
 
@@ -2765,8 +2789,7 @@ on('#del-form', 'submit', async (e) => {
   try {
     const data = await api('/api/me', 'DELETE',
                            { password: $('#del-pw').value });
-    me = { user: null, has_users: data.has_users };
-    applyTheme(DEFAULT_THEME);
+    signedOut(data.has_users);
     alert('계정을 지웠습니다.');
     go(data.has_users ? 'login' : 'signup');
   } catch (err) {
@@ -2913,7 +2936,7 @@ function renderBillNow() {
 
   const line = make('p', 'bill-line');
   if (billing.admin) {
-    line.textContent = '관리자는 언제나 회원입니다';
+    line.textContent = '관리자·서버장은 언제나 회원입니다';
   } else if (billing.member) {
     line.textContent = `회원 · ${billing.member_until} 까지`
       + ` (${leftLabel(billing.member_left)})`;
@@ -2927,11 +2950,13 @@ function renderBillNow() {
   const hint = make('p', 'bill-hint');
   hint.textContent = billing.member
     ? '기간을 더 사면 남은 기간 뒤로 이어집니다.'
-    : '비회원은 하루에 문제 만들기 5개, AI 질문 10번까지 쓸 수 있어요.';
+    : '비회원은 과목마다 하루 5번 풀기, AI 질문 하루 10번까지 쓸 수 있어요. 문제 만들기는 제한이 없어요.';
   box.appendChild(hint);
 
   const el = $('#billing-state');
-  el.textContent = billing.member ? leftLabel(billing.member_left) : '비회원';
+  // 관리자·서버장은 기간이 없어 leftLabel 이 비므로 따로 적는다
+  el.textContent = billing.admin ? '관리자·서버장 (기간 없음)'
+    : billing.member ? leftLabel(billing.member_left) : '비회원';
   el.hidden = false;
 }
 
@@ -2988,7 +3013,7 @@ function renderPayButton() {
   const plan = billing.plans.find((p) => p.key === pickedPlan);
 
   if (billing.admin) {
-    text.textContent = '관리자는 결제하지 않아도 됩니다';
+    text.textContent = '관리자·서버장은 결제하지 않아도 됩니다';
     btn.disabled = true;
     return;
   }
@@ -3435,7 +3460,10 @@ function renderSubjectEditor() {
     limit.type = 'number';
     limit.min = 0;
     limit.max = 999;
-    limit.value = s.limit;
+    // 내가 정한 횟수(own_limit). limit 은 실제 적용 횟수라 회원은 0(무제한),
+    // 비회원은 최대 5로 바뀌어 있어서, 그대로 저장하면 내 목표가 지워진다.
+    const ownLimit = s.own_limit ?? s.limit;
+    limit.value = ownLimit;
     limit.setAttribute('aria-label', '하루 횟수');
 
     const save = async () => {
@@ -3448,7 +3476,7 @@ function renderSubjectEditor() {
       } catch (err) {
         showMsg($('#subject-msg'), err.message);
         name.value = s.name;
-        limit.value = s.limit;
+        limit.value = ownLimit;
       }
     };
     name.addEventListener('change', save);

@@ -253,8 +253,10 @@ button {
   color: #fff;
   letter-spacing: -.5px;
 }
-.splash-tagline { margin: 0 0 22px; font-size: 14px; color: color-mix(in srgb, var(--brand) 34%, var(--mix)); }
-.splash-sub { margin: 0; font-size: 12.5px; color: color-mix(in srgb, var(--brand) 46%, var(--mix)); }
+/* 보라색 배경(어두운 모드에서도 그대로) 위의 글자는 --mix 대신 흰색과 섞는다.
+   --mix 를 쓰면 어두운 모드에서 배경과 거의 같은 색이 되어 안 보였다. */
+.splash-tagline { margin: 0 0 22px; font-size: 14px; color: color-mix(in srgb, var(--brand) 34%, #fff)); }
+.splash-sub { margin: 0; font-size: 12.5px; color: color-mix(in srgb, var(--brand) 46%, #fff)); }
 
 .splash-foot { position: relative; margin-top: auto; text-align: center; }
 
@@ -272,7 +274,7 @@ button {
 .btn-start:hover { background: var(--tint); }
 .btn-start:active { transform: scale(.97); }
 
-.version { margin: 18px 0 0; font-size: 11px; color: color-mix(in srgb, var(--brand) 52%, var(--mix)); }
+.version { margin: 18px 0 0; font-size: 11px; color: color-mix(in srgb, var(--brand) 52%, #fff)); }
 
 /* ── 계정 만들기 / 로그인 ─────────────────────────────── */
 
@@ -284,7 +286,7 @@ button {
 
 .auth-head { margin-bottom: 26px; }
 .auth-head h2 { margin: 0 0 10px; font-size: 26px; font-weight: 700; color: #fff; }
-.auth-head p { margin: 0; font-size: 13px; color: color-mix(in srgb, var(--brand) 34%, var(--mix)); }
+.auth-head p { margin: 0; font-size: 13px; color: color-mix(in srgb, var(--brand) 34%, #fff)); }
 
 .auth-card { padding: 22px 20px; display: grid; gap: 16px; }
 
@@ -361,9 +363,9 @@ button {
   text-align: center;
 }
 
-.auth-switch { margin: 22px 0 0; text-align: center; font-size: 13px; color: color-mix(in srgb, var(--brand) 34%, var(--mix)); }
+.auth-switch { margin: 22px 0 0; text-align: center; font-size: 13px; color: color-mix(in srgb, var(--brand) 34%, #fff)); }
 .auth-switch.small { margin-top: 12px; }
-.auth-switch.small button { margin: 0; font-weight: 400; color: color-mix(in srgb, var(--brand) 46%, var(--mix)); }
+.auth-switch.small button { margin: 0; font-weight: 400; color: color-mix(in srgb, var(--brand) 46%, #fff)); }
 .auth-switch button {
   margin-left: 4px;
   font-size: 13px;
@@ -411,7 +413,7 @@ button {
   font-weight: 700;
 }
 .bye-box h2 { margin: 0 0 14px; font-size: 23px; font-weight: 700; }
-.bye-box p { margin: 0; font-size: 13.5px; line-height: 1.8; color: color-mix(in srgb, var(--brand) 34%, var(--mix)); }
+.bye-box p { margin: 0; font-size: 13.5px; line-height: 1.8; color: color-mix(in srgb, var(--brand) 34%, #fff)); }
 
 /* ── 홈 ───────────────────────────────────────────────── */
 
@@ -420,7 +422,7 @@ button {
   padding: calc(46px + env(safe-area-inset-top)) 26px 74px;
   background: linear-gradient(180deg, var(--bg-top), var(--brand-deep));
 }
-.greeting { margin: 0 0 8px; font-size: 12.5px; color: color-mix(in srgb, var(--brand) 34%, var(--mix)); }
+.greeting { margin: 0 0 8px; font-size: 12.5px; color: color-mix(in srgb, var(--brand) 34%, #fff)); }
 .home-title { margin: 0; font-size: 21px; font-weight: 700; color: #fff; }
 
 .avatar {
@@ -459,25 +461,8 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-.summary-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 10px;
-  margin-bottom: 14px;
-}
-#summary-label { font-size: 13px; font-weight: 700; color: var(--ink-deep); }
-#summary-count { font-size: 12px; font-weight: 700; color: var(--brand); white-space: nowrap; }
-.summary.empty #summary-count { color: #a89ec9; }
-
-.bar { height: 10px; border-radius: 5px; background: var(--tint); overflow: hidden; }
-.bar-fill {
-  height: 100%;
-  width: 0;
-  border-radius: 5px;
-  background: var(--brand);
-  transition: width .35s ease;
-}
+/* 작은 안내 글 (칸 아래 설명 등) */
+.tiny-label { margin: 0; font-size: 11.5px; line-height: 1.6; color: var(--ink-soft); }
 
 .section-label {
   margin: 26px 24px 12px 28px;
@@ -996,7 +981,6 @@ details.add-card summary {
 .account-group.admin strong { color: #b45309; }
 .account-group.member strong { color: #047857; }
 
-.account-toggle { margin-top: 6px; justify-self: start; }
 
 .account-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .account-head strong { font-size: 15.5px; color: var(--ink); }
@@ -1022,7 +1006,7 @@ details.add-card summary {
 .account-stats span {
   font-size: 11.5px;
   color: var(--ink-deep);
-  background: #f5f3ff;
+  background: var(--tint);          /* 어두운 모드에서도 글씨가 보이게 (예전 #f5f3ff) */
   border-radius: 999px;
   padding: 3px 9px;
 }
@@ -1287,7 +1271,6 @@ button.tier-chip { border: 0; cursor: pointer; font-family: inherit; }
   margin: 20px 24px 0;
 }
 .wrong-head .quiz-count { margin: 0; }
-.wrong-head #wrong-find { margin-left: auto; }
 .wrong-head #wrong-start { margin-left: 12px; }
 
 .quiz-body .r {
@@ -1756,19 +1739,6 @@ button.tier-chip { border: 0; cursor: pointer; font-family: inherit; }
   color: var(--ink);
 }
 .share-rate { flex: 1; font-size: 11px; color: var(--ink-soft); }
-.share-min {
-  flex: none;
-  width: 68px;
-  padding: 8px 10px;
-  border: 1px solid var(--card-line);
-  border-radius: 10px;
-  background: var(--paper);
-  font-family: inherit;
-  font-size: 14px;
-  text-align: right;
-  color: var(--ink);
-}
-.share-min:focus { outline: none; border-color: var(--brand); }
 #share-sum { margin: 0; font-weight: 700; color: var(--ink-deep); }
 
 .share-list li .del {
@@ -1797,8 +1767,8 @@ button.tier-chip { border: 0; cursor: pointer; font-family: inherit; }
   font-size: 13.5px;
 }
 .share-add-time .btn-sub { margin-left: auto; }
-.share-add #share-pick { width: 100%; }
 .share-add #share-pick {
+  width: 100%;
   padding: 8px 10px;
   border: 1px solid var(--card-line);
   border-radius: 10px;
@@ -1814,3 +1784,12 @@ button.tier-chip { border: 0; cursor: pointer; font-family: inherit; }
 .share-add button[disabled] { opacity: .5; cursor: default; }
 
 .empty-note.small { margin: 4px 0; font-size: 12px; padding: 0; }
+
+/* 어두운 모드: 보조 버튼 글씨가 어두운 바탕에 묻히지 않게 */
+[data-dark="on"] .btn-sub { color: var(--accent-light); }
+
+/* 과목 편집의 '새 과목' 칸은 접는 상자가 아니라서 위로 끌어올리지 않는다 */
+#subject-form { margin: 12px 24px 0; }
+
+/* 홈의 학년 바꾸기 칸 */
+form.school-edit { margin: 12px 24px 0; padding: 14px 16px; }
