@@ -97,5 +97,11 @@ if __name__ == "__main__":
     if AUTO_STOP_SECONDS:
         threading.Thread(target=watch_idle, daemon=True).start()
 
+    # '웹앱 실행.bat' 으로 켰으면, 코드가 바뀔 때 저절로 다시 켠다.
+    # 끄고 싶으면 AISTUDY_NO_RELOAD=1
+    if os.environ.get("AISTUDY_SUPERVISED") and not os.environ.get("AISTUDY_NO_RELOAD"):
+        threading.Thread(target=watch_code, daemon=True).start()
+        print("  Auto  : restarts by itself when the code changes")
+
     # host="0.0.0.0" 이어야 같은 와이파이의 폰에서도 접속됩니다.
     app.run(host="0.0.0.0", port=port, debug=False)

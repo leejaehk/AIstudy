@@ -55,7 +55,10 @@ app.secret_key = load_secret()
 app.permanent_session_lifetime = datetime.timedelta(days=REMEMBER_DAYS)
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
                   # 요청 본문은 1MB까지만 받는다 (문제 여러 개 넣기도 이 안에 든다)
-                  MAX_CONTENT_LENGTH=1024 * 1024)
+                  MAX_CONTENT_LENGTH=1024 * 1024,
+                  # 화면(HTML)을 고치면 서버를 다시 켜지 않아도 바로 새 것이 나가게
+                  TEMPLATES_AUTO_RELOAD=True)
+app.jinja_env.auto_reload = True
 
 
 # 관리자·서버장 아이디는 이름만 보고 정해지므로, 같은 와이파이의 다른 사람이

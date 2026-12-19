@@ -85,6 +85,84 @@ def post_restart(user):
     return jsonify({"ok": True})
 
 
+# --- 코드가 바뀌면 저절로 다시 켜기 ----------------------------------------
+#
+# 서버는 켤 때 읽은 코드로 계속 돈다. 그래서 코드를 고치거나 GitHub에서 새
+# 코드를 받으면 다시 켜야 하는데, 이것을 사람이 매번 하지 않아도 되게 한다.
+# '웹앱 실행.bat' 으로 켰을 때만 쓴다 (bat 이 종료 번호 3 을 보고 곧바로 다시
+# 켜 준다). 여러 파일을 고치는 중일 수 있으므로 조용해질 때까지 기다리고,
+# 새 코드에 문법 오류가 있으면 다시 켜지 않고 지금 서버를 그대로 둔다.
+
+CODE_CHECK_SECONDS = 2      # 몇 초마다 살펴볼지
+CODE_QUIET_SECONDS = 4      # 마지막으로 바뀐 뒤 이만큼 조용하면 다시 켠다
+
+
+def code_files():
+    """살펴볼 파이썬 파일들 (app.py 와 aistudy/ 아래, 자동 시험은 빼고)."""
+    found = [os.path.join(BASE_DIR, "app.py")]
+    for root, dirs, files in os.walk(os.path.join(BASE_DIR, "aistudy")):
+        dirs[:] = [d for d in dirs if d != "__pycache__"]
+        found += [os.path.join(root, f) for f in files if f.endswith(".py")]
+    return found
+
+
+def code_stamp():
+    """파일마다 마지막으로 고친 시각. 파일이 새로 생기거나 없어져도 달라진다."""
+    stamp = {}
+    for path in code_files():
+        try:
+            stamp[path] = os.path.getmtime(path)
+        except OSError:
+            pass
+    return stamp
+
+
+def code_compiles(paths):
+    """바뀐 파일들에 문법 오류가 없는지. 오류면 (False, 까닭)."""
+    import py_compile
+    for path in paths:
+        try:
+            py_compile.compile(path, doraise=True)
+        except py_compile.PyCompileError as err:
+            return False, f"{os.path.basename(path)}: {err.msg.strip()[-200:]}"
+        except OSError:
+            pass                     # 지워진 파일
+    return True, None
+
+
+def watch_code():
+    """코드가 바뀌면, 조용해진 뒤 문법을 확인하고 서버를 다시 켠다."""
+    from aistudy.server import _one_at_a_time
+    seen = code_stamp()
+    changed_at = None
+    while True:
+        time.sleep(CODE_CHECK_SECONDS)
+        now = code_stamp()
+        if now != seen:
+            changed = [p for p in set(now) | set(seen) if now.get(p) != seen.get(p)]
+            seen = now
+            changed_at = time.monotonic()
+            pending = getattr(watch_code, "pending", set()) | set(changed)
+            watch_code.pending = pending
+            continue
+        if changed_at is None or time.monotonic() - changed_at < CODE_QUIET_SECONDS:
+            continue
+        pending = sorted(getattr(watch_code, "pending", set()))
+        ok, why = code_compiles([p for p in pending if os.path.exists(p)])
+        changed_at = None
+        if not ok:
+            print(f"\n  [!] New code has an error, so the server keeps running the "
+                  f"old code. Fix it and save again.\n      {why}",
+                  file=sys.stderr, flush=True)
+            continue
+        watch_code.pending = set()
+        names = ", ".join(os.path.basename(p) for p in pending[:5])
+        print(f"\n  Code changed ({names}) - restarting with the new code...",
+              flush=True)
+        _one_at_a_time.acquire()     # 저장 중인 요청이 끝난 뒤에 끈다
+        os._exit(RESTART_CODE)
+
+
 def watch_idle():
     while True:
         time.sleep(3)
