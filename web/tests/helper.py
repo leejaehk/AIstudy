@@ -78,7 +78,7 @@ def owner_client():
     if not users.exists(OWNER):
         c, _, _ = signup(OWNER, ip=PC, level="high")
         c.put("/api/pin", environ_base=PC, json={
-            "password": PASSWORD, "pin": OWNER_PIN, "pin2": OWNER_PIN})
+            "current_pin": "123456", "pin": OWNER_PIN, "pin2": OWNER_PIN})
     c, r = login(OWNER, ip=PC, pin=OWNER_PIN)
     assert r.status_code == 200, r.get_json()
     return c

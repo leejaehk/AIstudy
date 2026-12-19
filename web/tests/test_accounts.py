@@ -139,6 +139,36 @@ class TempPasswordTest(unittest.TestCase):
         self.assertEqual(r.status_code, 401)
 
 
+class PinChangeTest(unittest.TestCase):
+    def setUp(self):
+        owner = H.owner_client()
+        _, self.user, _ = H.signup()
+        owner.post(f"/api/owner/accounts/{self.user}/admin", json={"admin": True})
+        self.c, _ = H.login(self.user, ip=H.PC, pin="123456")
+        from aistudy.api import account
+        self.addCleanup(account._login_fails.clear)
+
+    def change(self, current, new="246810", ip=H.PC):
+        return self.c.put("/api/pin", environ_base=ip, json={
+            "current_pin": current, "pin": new, "pin2": new})
+
+    def test_needs_current_pin_not_password(self):
+        r = self.c.put("/api/pin", environ_base=H.PC, json={
+            "password": H.PASSWORD, "pin": "246810", "pin2": "246810"})
+        self.assertEqual(r.status_code, 400)               # 비밀번호로는 안 됨
+        self.assertEqual(self.change("123456").status_code, 200)
+        self.assertEqual(self.change("123456", "135790").status_code, 400)   # 옛 PIN
+        self.assertEqual(self.change("246810", "135790").status_code, 200)
+
+    def test_wrong_current_pin_locks(self):
+        codes = [self.change("000000").status_code for _ in range(3)]
+        self.assertEqual(codes[-1], 429)
+        self.assertEqual(self.change("123456").status_code, 429)   # 맞아도 잠긴 동안은 안 됨
+
+    def test_only_on_server_pc(self):
+        self.assertEqual(self.change("123456", ip=H.PHONE).status_code, 403)
+
+
 class OwnerAndAdminTest(unittest.TestCase):
     def test_owner_needs_pin_and_default_pin_is_pc_only(self):
         owner = H.owner_client()                       # 계정 준비 (PIN 바꿔 둠)

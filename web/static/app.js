@@ -2665,6 +2665,14 @@ function renderPinSection() {
   $('#pin-note').textContent = note;
   $('#pin-form').querySelector('.btn-auth').textContent =
     me.has_pin ? 'PIN 바꾸기' : 'PIN 정하기';
+
+  // 지금 PIN 을 확인한다. 처음 PIN(123456)은 누구나 아는 값이라 미리 채워 둔다.
+  // (PIN 이 아직 없는 예전 계정만 계정 비밀번호로 확인한다)
+  $('#pin-pw-label').textContent = me.has_pin ? '지금 PIN' : '비밀번호';
+  $('#pin-pw').inputMode = me.has_pin ? 'numeric' : 'text';
+  $('#pin-pw').maxLength = me.has_pin ? 8 : 200;
+  $('#pin-pw').placeholder = me.has_pin ? '지금 쓰는 PIN' : '계정 비밀번호';
+  if (me.pin_default && me.on_server_pc) $('#pin-pw').value = '123456';
 }
 
 on('#pin-form', 'submit', async (e) => {
@@ -2673,8 +2681,10 @@ on('#pin-form', 'submit', async (e) => {
   btn.disabled = true;
   try {
     const had = me.has_pin;
+    const current = $('#pin-pw').value;
     me = await api('/api/pin', 'PUT', {
-      password: $('#pin-pw').value,
+      current_pin: current.trim(),
+      password: current,               // PIN 이 아직 없는 예전 계정만 쓴다
       pin: $('#pin-new').value.trim(),
       pin2: $('#pin-new2').value.trim(),
     });

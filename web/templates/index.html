@@ -371,9 +371,9 @@
           <p class="danger-note" id="pin-note"></p>
           <div id="pin-fields">
             <label class="field">
-              <span>비밀번호</span>
-              <input id="pin-pw" type="password" required
-                     autocomplete="current-password">
+              <span id="pin-pw-label">지금 PIN</span>
+              <input id="pin-pw" type="password" inputmode="numeric" required
+                     maxlength="8" autocomplete="off" placeholder="지금 쓰는 PIN">
             </label>
             <label class="field">
               <span>새 관리 PIN</span>

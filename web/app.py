@@ -54,6 +54,20 @@ if __name__ == "__main__":
 
     # 5000번이 이미 쓰이고 있으면 AISTUDY_PORT 로 바꿀 수 있습니다.
     port = int(os.environ.get("AISTUDY_PORT", 5000))
+
+    # 이미 서버가 켜져 있으면(같은 자리를 쓰고 있으면) 하나 더 켜지 않는다.
+    # '웹앱 실행.bat' 은 이 번호(4)를 보고 다시 켜기를 그만둔다.
+    import socket
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        probe.bind(("0.0.0.0", port))
+    except OSError:
+        print(f"\n  [!] Port {port} is already in use - "
+              f"the server seems to be running already.")
+        sys.exit(PORT_BUSY_CODE)
+    finally:
+        probe.close()
+
     ip = lan_ip()
 
     # 콘솔은 인코딩 문제가 잦아 영문으로 안내한다 (앱 화면은 한글)

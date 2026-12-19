@@ -313,8 +313,11 @@ def post_login():
 @app.put("/api/pin")
 @login_required
 def put_pin(user):
-    """관리 PIN 정하기·바꾸기. 관리자·서버장만, 서버 PC에서만 됩니다.
+    """관리 PIN 바꾸기. 관리자·서버장만, 서버 PC에서만 됩니다.
 
+    지금 PIN 을 확인한다 (예전에는 계정 비밀번호를 확인했다). PIN 을 잊었으면
+    처음 PIN(123456)으로 돌린 뒤 그것을 지금 PIN 으로 넣으면 된다.
+    지금 PIN 을 틀린 것은 로그인 잠금과 같이 센다 (3번 틀리면 30분).
     폰에서 바꿀 수 있으면, 폰을 잠깐 빼앗긴 사이에 PIN 까지 바뀔 수 있다.
     """
     if not is_protected(user):
@@ -322,8 +325,30 @@ def put_pin(user):
     if not from_this_pc():
         return jsonify({"error": "관리 PIN은 서버 PC에서만 정할 수 있어요"}), 403
     body = json_body()
-    if not users.check(user, body.get("password")):
-        return jsonify({"error": "비밀번호가 맞지 않아요"}), 400
+
+    key, max_tries, lock_seconds = login_rule(user)
+    tries, until = _login_fails.get(key, (0, 0))
+    left = int(until - time.time())
+    if tries >= max_tries and left > 0:
+        return jsonify({"error": f"여러 번 틀렸습니다. {(left + 59) // 60}분 "
+                                 f"뒤에 다시 시도해 주세요"}), 429
+    if left <= 0:
+        tries = 0
+    if users.has_pin(user):
+        ok = users.check_pin(user, text_field(body, "current_pin"))
+        what = "지금 PIN이"
+    else:                       # PIN 이 아직 없는 계정 (예전 계정) — 비밀번호로 확인
+        ok = users.check(user, body.get("password"))
+        what = "비밀번호가"
+    if not ok:
+        tries += 1
+        _login_fails[key] = (tries, time.time() + lock_seconds)
+        if tries >= max_tries:
+            return jsonify({"error": f"{max_tries}번 틀려서 {lock_seconds // 60}분 "
+                                     f"동안 바꿀 수 없어요"}), 429
+        return jsonify({"error": f"{what} 맞지 않아요 ({tries}/{max_tries})"}), 400
+    _login_fails.pop(key, None)
+
     pin = text_field(body, "pin")
     if pin != text_field(body, "pin2"):
         return jsonify({"error": "PIN이 서로 다릅니다"}), 400

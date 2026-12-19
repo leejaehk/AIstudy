@@ -38,6 +38,13 @@ def post_shutdown(user):
     return jsonify({"ok": True})
 
 
+# '웹앱 실행.bat' 에게 알리는 종료 번호 (bat 에도 같은 뜻으로 적혀 있다)
+#   0 = 서버 끄기 버튼 → 꺼진 채로 둔다      3 = 서버 다시 켜기 → 곧바로 다시 켠다
+#   4 = 이미 켜져 있음 → 멈춘다              그 밖 = 오류 → 5초 뒤 다시 켠다
+RESTART_CODE = 3
+PORT_BUSY_CODE = 4
+
+
 def start_new_server():
     """새 검은 창에서 서버를 하나 더 켠다.
 
@@ -55,11 +62,20 @@ def start_new_server():
 @app.post("/api/restart")
 @owner_required
 def post_restart(user):
-    """'서버 다시 켜기' 버튼 (서버장만). 새 서버를 띄운 뒤 지금 서버를 끈다.
+    """'서버 다시 켜기' 버튼 (서버장만).
+
+    '웹앱 실행.bat' 으로 켰으면(AISTUDY_SUPERVISED) 종료 번호 3 으로 끝내고,
+    bat 이 같은 창에서 곧바로 다시 켠다 — 그래야 다시 켠 뒤에도 '오류로
+    꺼지면 저절로 다시 켜기'가 이어진다. 그렇지 않으면 새 창에 서버를 하나
+    더 띄운 뒤 지금 서버를 끈다.
 
     서버가 완전히 꺼진 뒤에는 화면에서 켤 수 없다 (요청을 받을 서버가 없으니까).
     그때는 서버 PC에서 '웹앱 실행.bat' 을 실행해야 한다.
     """
+    if os.environ.get("AISTUDY_SUPERVISED"):
+        print(f"\n  Server restarting (by {user}).", flush=True)
+        threading.Timer(0.5, lambda: os._exit(RESTART_CODE)).start()
+        return jsonify({"ok": True})
     try:
         start_new_server()
     except OSError as err:
